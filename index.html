@@ -507,6 +507,111 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
   .tab { padding: 8px 12px; font-size: 13px; }
 }
 
+/* 截图识局入口：单独一行，比普通按钮更显眼 */
+.rec-entry {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+  padding: 9px 13px; border-radius: 10px; line-height: 1.5;
+  background: linear-gradient(180deg, #f8fafd, #eff3f9);
+  border: 1px dashed #c6d1e0; color: var(--text-2); font-size: 12.5px;
+}
+.rec-entry:hover:not(:disabled) { border-color: var(--accent); background: #eef2f9; border-style: solid; }
+.rec-entry .rec-entry-ico { width: 21px; height: 21px; flex: 0 0 auto; color: var(--accent); }
+.rec-entry b { color: var(--accent); font-size: 13px; }
+.rec-entry-t { flex: 1; }
+
+/* ============================================================
+ *  截图识局
+ * ============================================================ */
+.rec-mask {
+  position: fixed; inset: 0; z-index: 120;
+  background: rgba(20, 28, 42, .55);
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+  display: none; align-items: center; justify-content: center; padding: 20px;
+}
+.rec-mask.on { display: flex; }
+.rec-dialog {
+  width: 100%; max-width: 560px; max-height: 92vh; display: flex; flex-direction: column;
+  background: var(--card); border-radius: 16px; box-shadow: 0 18px 60px rgba(15, 23, 38, .34);
+  overflow: hidden;
+  animation: recIn .18s ease-out;
+}
+@keyframes recIn { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: none; } }
+.rec-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 13px 16px; border-bottom: 1px solid var(--line);
+  font-size: 14px; font-weight: 700; color: var(--text);
+}
+.rec-x {
+  border: 0; background: transparent; font-size: 22px; line-height: 1; color: var(--text-3);
+  padding: 0 4px; border-radius: 6px;
+}
+.rec-x:hover:not(:disabled) { background: var(--line-2); color: var(--text); }
+.rec-body { padding: 14px 16px; overflow-y: auto; flex: 1; min-height: 0; }
+
+.rec-drop {
+  border: 1.5px dashed #c8d2e2; border-radius: 12px; background: #f8fafd;
+  padding: 34px 18px; text-align: center; cursor: pointer; transition: all .16s;
+}
+.rec-drop:hover, .rec-drop.drag { border-color: var(--accent); background: var(--accent-soft); }
+.rec-drop-ico { font-size: 30px; color: var(--text-3); line-height: 1; margin-bottom: 8px; }
+.rec-drop-t { font-size: 14px; font-weight: 700; color: var(--accent); margin-bottom: 6px; }
+.rec-drop-s { font-size: 12px; color: var(--text-3); line-height: 1.8; }
+.rec-drop kbd {
+  font-family: inherit; font-size: 11px; background: #fff; border: 1px solid var(--line);
+  border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: var(--text-2);
+}
+
+.rec-stage { position: relative; text-align: center; }
+#recCanvas {
+  max-width: 100%; max-height: 56vh; width: auto; height: auto;
+  border-radius: 10px; border: 1px solid var(--line); cursor: crosshair;
+  touch-action: manipulation;
+}
+.rec-info { margin-top: 10px; font-size: 12.5px; line-height: 1.8; color: var(--text-2); }
+.rec-info b { color: var(--text); }
+.rec-info .warn { color: var(--gold); }
+.rec-info .err { color: var(--red); }
+.rec-info .ok { color: var(--green); }
+.rec-info .tip { color: var(--text-3); }
+
+.rec-foot {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  padding: 12px 16px; border-top: 1px solid var(--line); background: #fbfcfe;
+}
+.rec-foot .ctl-label { min-width: auto; }
+.rec-gap { flex: 1; }
+.rec-foot button { padding: 7px 12px; }
+
+/* 点格子后弹出的选择面板 */
+.rec-menu {
+  position: absolute; z-index: 5; background: #fff; border: 1px solid var(--line);
+  border-radius: 11px; box-shadow: 0 10px 30px rgba(23, 35, 58, .22); padding: 7px;
+  display: grid; grid-template-columns: repeat(7, 38px); gap: 5px; transform: translate(-50%, 0);
+}
+.rec-menu i {
+  width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  font-style: normal; font-size: 19px; font-weight: 700; cursor: pointer;
+  background: #f7f5ee; border: 1px solid #e3ddcb; color: #22201c;
+  user-select: none; transition: all .12s;
+}
+.rec-menu i.r { color: #b12a24; }
+.rec-menu i:hover { transform: translateY(-1px); box-shadow: 0 2px 8px rgba(23,35,58,.16); }
+.rec-menu i.none {
+  grid-column: 1 / -1; width: auto; height: 30px; border-radius: 8px;
+  font-size: 12.5px; color: var(--text-3); background: #f2f4f8; border-color: var(--line);
+}
+
+@media (max-width: 640px) {
+  .rec-mask { padding: 0; align-items: flex-end; }
+  .rec-dialog { max-width: none; max-height: 94vh; border-radius: 16px 16px 0 0; }
+  .rec-body { padding: 12px; }
+  .rec-foot { padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
+  #recCanvas { max-height: 50vh; }
+  .rec-drop { padding: 26px 14px; }
+  .rec-menu { grid-template-columns: repeat(7, 40px); }
+  .rec-menu i { width: 42px; height: 42px; font-size: 21px; }
+}
+
 </style>
 </head>
 <body>
@@ -549,6 +654,14 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
           <button id="btnFlip">翻转棋盘</button>
           <button id="btnCopy">复制棋谱</button>
         </div>
+        <button class="rec-entry" id="btnRec" type="button">
+          <svg class="rec-entry-ico" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="14" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.7"/>
+            <circle cx="8.6" cy="10" r="1.5" fill="currentColor"/>
+            <path d="M4.4 17.4l4.3-4.3 2.8 2.8 3.4-3.4 4.7 4.9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span class="rec-entry-t"><b>截图识局</b>　把天天象棋的截图直接认成棋盘，不用一个个摆子</span>
+        </button>
         <div class="ctl-row only-game">
           <span class="ctl-label">模式</span>
           <span class="chips">
@@ -770,13 +883,49 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
   </div>
 
   <div class="footer-note">
-    <span id="footerGame">点击棋子选中，再点击目标格走子 &nbsp;·&nbsp; <kbd>Ctrl</kbd>+<kbd>Z</kbd> 悔棋 &nbsp;·&nbsp; <kbd>F</kbd> 翻转棋盘</span>
+    <span id="footerGame">点击棋子选中，再点击目标格走子 &nbsp;·&nbsp; <kbd>Ctrl</kbd>+<kbd>Z</kbd> 悔棋 &nbsp;·&nbsp; <kbd>F</kbd> 翻转棋盘 &nbsp;·&nbsp; <kbd>Ctrl</kbd>+<kbd>V</kbd> 粘贴截图识局</span>
     <span id="footerBlade" style="display:none">飞刀页：点击左侧列表中任意一条即可载入 &nbsp;·&nbsp; <kbd>←</kbd> <kbd>→</kbd> 逐步回放 &nbsp;·&nbsp; 红色箭头 = 陷阱手</span>
     <span id="footerBook" style="display:none">棋谱页：<kbd>←</kbd> <kbd>→</kbd> 逐步回放 &nbsp;·&nbsp; 点击曲线或着法可跳转 &nbsp;·&nbsp; 练习模式下直接在棋盘上走子作答</span>
     <br>
     分值以「分」为单位（一个兵 = 1 分）：正数表示该着法/局面有利于行棋方（或红方），负数相反。
   </div>
 </div>
+
+<!-- ============ 截图识局 ============ -->
+<div class="rec-mask" id="recMask">
+  <div class="rec-dialog" role="dialog" aria-label="截图识局">
+    <div class="rec-head">
+      <span>识别截图棋局</span>
+      <button class="rec-x" id="recClose" title="关闭">×</button>
+    </div>
+    <div class="rec-body">
+      <div class="rec-drop" id="recDrop">
+        <div class="rec-drop-ico">⬚</div>
+        <div class="rec-drop-t">点这里选截图</div>
+        <div class="rec-drop-s">电脑上可直接 <kbd>Ctrl</kbd>+<kbd>V</kbd> 粘贴，或把图片拖进来<br>手机从相册里选一张天天象棋的对局截图</div>
+      </div>
+      <div class="rec-stage" id="recStage" style="display:none">
+        <canvas id="recCanvas"></canvas>
+        <div class="rec-menu" id="recMenu" style="display:none"></div>
+      </div>
+      <div class="rec-info" id="recInfo"></div>
+    </div>
+    <div class="rec-foot">
+      <span class="ctl-label" id="recSideLabel">轮到</span>
+      <span class="chips" id="recSide">
+        <span class="chip on" data-side="w">红方</span>
+        <span class="chip" data-side="b">黑方</span>
+      </span>
+      <span class="rec-gap"></span>
+      <button id="recRotate" style="display:none">旋转 180°</button>
+      <button id="recMirror" style="display:none">左右镜像</button>
+      <button id="recAgain" style="display:none">换一张</button>
+      <button class="primary" id="recApply" disabled>载入局面</button>
+    </div>
+    <input type="file" id="recFile" accept="image/*" style="display:none">
+  </div>
+</div>
+
 <div id="toast" style="position:fixed;left:50%;bottom:36px;transform:translateX(-50%);background:rgba(30,36,48,.92);color:#fff;padding:9px 18px;border-radius:9px;font-size:13px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:99"></div>
 <script>
 /* ============================================================
@@ -3129,6 +3278,564 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
 
 </script>
 <script>
+/* 自动生成，请勿手改 —— node tools/gen-template.mjs
+ * 天天象棋手机版棋子字模：11 类 × 32×32 × 2 通道，值域 0..1 量化到 0..100
+ * 训练源：test/fixtures/shot-init.png（初始局面，样本数 仕:2 兵:5 卒:5 士:2 將:1 帥:1 炮:4 相:2 象:2 車:4 馬:4）
+ */
+var XQ_REC_TPL = {
+  keys: ["仕","兵","卒","士","將","帥","炮","相","象","車","馬"],
+  b64: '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'
+};
+
+/* ============================================================
+ *  中国象棋 · 截图识局（XiangqiRecognizeFactory）
+ *  ------------------------------------------------------------
+ *  把「天天象棋」手机版对局截图直接变成棋盘局面，免去手工摆子。
+ *
+ *  流程：
+ *    1) 统一缩放到基准宽度；棋盘底色是浅灰、四周是深木纹 UI，
+ *       逐行统计「灰亮」占比就能量出棋盘上下边界。
+ *    2) 棋子圆盘是木色（比格子亮），木色掩膜 → 闭运算填掉字造成的洞
+ *       → 连通域求中心；再对这些中心做最小二乘，拟合出 9 列网格。
+ *       （不靠格线投影推算：截图有透视/压缩噪声，误差会沿列累积）
+ *    3) 每个交叉点取 32×32 圆形区域，双通道特征：
+ *         通道一  亮度   —— 认字形
+ *         通道二  偏红度 —— 分红黑（红字 R-G≈80，黑字≈6）
+ *       与 14 类字模做归一化互相关，取最高分。
+ *    4) 棋理校验（每方子数上限、将帅是否在九宫）+ 视角翻转纠正。
+ *
+ *  字模只对「天天象棋手机版默认皮肤」有效。换皮肤/改版后，
+ *  用 train(截图, 该截图的正确棋局) 生成新字模即可（见 tools/gen-template.mjs）。
+ * ============================================================ */
+(function (global) {
+  'use strict';
+
+  var NS = 32, NT = NS * NS;      // 字模 32×32
+  var R_HALF = 0.328;             // 采样半径 / 格距
+  var R_OCC = 0.371;              // 有子判定半径 / 格距
+  var BASE_W = 1320;              // 基准宽度：三张参考截图都是 1320 宽、格距 140
+  var LOW_CONF = 0.72;            // 低于此分标黄，提示人工核对
+
+  // 每方子数上限（识别结果超过就一定错了）
+  var LIMIT = { '帥': 1, '仕': 2, '相': 2, '車': 2, '馬': 2, '炮': 2, '兵': 5,
+                '將': 1, '士': 2, '象': 2, '卒': 5 };
+  // 棋子字 → FEN 字母（大写=红）
+  var FEN_LETTER = { '帥': 'k', '仕': 'a', '相': 'e', '車': 'r', '馬': 'h', '炮': 'c', '兵': 'p',
+                     '將': 'k', '士': 'a', '象': 'e', '卒': 'p' };
+  // 士 / 象 的合法落点（红方视角，行 0 = 黑方底线）
+  function isAdvisorSpot(r, c) {
+    return (c === 3 || c === 5) && (r === 0 || r === 2 || r === 7 || r === 9) ||
+           c === 4 && (r === 1 || r === 8);
+  }
+  function isElephantSpot(r, c) {
+    return (c % 2 === 0) &&
+           ((r <= 4 && (r === 0 || r === 2 || r === 4)) ||
+            (r >= 5 && (r === 5 || r === 7 || r === 9)));
+  }
+
+  /* ---------------- 字模 ---------------- */
+  var TPL = null;
+
+  function b64bytes(s) {
+    var bin = global.atob(s), n = bin.length, out = new Uint8Array(n);
+    for (var i = 0; i < n; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  // 单位化：减均值、除范数。之后 NCC 就退化成一次点积。
+  // 注意：只能对「同一通道」做，跨通道比较（红/黑）必须用绝对值，见 inkRg()
+  function unitize(arr) {
+    var n = arr.length, m = 0, i;
+    for (i = 0; i < n; i++) m += arr[i];
+    m /= n;
+    var ss = 0;
+    for (i = 0; i < n; i++) { var v = arr[i] - m; ss += v * v; }
+    var k = ss > 1e-9 ? 1 / Math.sqrt(ss) : 0;
+    var out = new Float32Array(n);
+    for (i = 0; i < n; i++) out[i] = (arr[i] - m) * k;
+    return out;
+  }
+
+  function templates() {
+    if (TPL) return TPL;
+    var src = global.XQ_REC_TPL;
+    if (!src || !src.b64) throw new Error('缺少棋子字模数据');
+    var bytes = b64bytes(src.b64);
+    var list = [], off = 0;
+    for (var t = 0; t < src.keys.length; t++) {
+      var a = new Float32Array(NT);
+      for (var i = 0; i < NT; i++) a[i] = bytes[off++] / 100;
+      list.push({ key: src.keys[t], a: unitize(a) });
+    }
+    TPL = list;
+    return list;
+  }
+
+  /* ---------------- 图像 → 像素 ---------------- */
+  function pixels(img) {
+    var w = img.naturalWidth || img.width || 0;
+    var h = img.naturalHeight || img.height || 0;
+    if (!w || !h) throw new Error('图片还没解码完成');
+    var s = BASE_W / w;
+    var W = Math.max(120, Math.round(w * s));
+    var H = Math.max(120, Math.round(h * s));
+    var cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    var g = cv.getContext('2d', { willReadFrequently: true });
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, 0, 0, W, H);
+    return { d: g.getImageData(0, 0, W, H).data, W: W, H: H };
+  }
+
+  /* ---------------- 1. 棋盘上下边界 ---------------- */
+  // 棋盘区域整体是亮的（浅灰格子 160~200，木色棋子 205），上下都是深色 UI（亮度 60~80）。
+  // 用逐行平均亮度而不是「灰亮像素占比」：底部一排子并排时圆盘几乎铺满整行，
+  // 灰亮占比会掉到 5% 以下，把棋盘从中间劈开。
+  function boardBox(px) {
+    var W = px.W, H = px.H, d = px.d;
+    var x0 = Math.round(W * 0.06), x1 = Math.round(W * 0.94);
+    var step = Math.max(2, Math.round((x1 - x0) / 200));
+    var runs = [], start = -1, lastOn = -1;
+    var gapTol = Math.max(20, Math.round(H * 0.05));
+    for (var y = 0; y < H; y += 2) {
+      var s = 0, n = 0;
+      for (var x = x0; x < x1; x += step) {
+        var k = (y * W + x) * 4;
+        s += 0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2];
+        n++;
+      }
+      if (n && s / n > 150) {
+        if (start < 0) start = y;
+        lastOn = y;
+      } else if (start >= 0 && y - lastOn > gapTol) {
+        runs.push([start, lastOn]); start = -1;
+      }
+    }
+    if (start >= 0) runs.push([start, lastOn]);
+    var best = null;
+    for (var i = 0; i < runs.length; i++) {
+      if (!best || runs[i][1] - runs[i][0] > best[1] - best[0]) best = runs[i];
+    }
+    if (!best || best[1] - best[0] < H * 0.25) return null;
+    return { U: best[0], D: best[1] };
+  }
+
+  /* ---------------- 2. 棋子圆盘 → 列网格 ---------------- */
+  function findDisks(px, box, guessDx) {
+    var W = px.W, S = 4;
+    var SW = Math.floor(W / S), SH = Math.floor(px.H / S);
+    var pad = (box.D - box.U) * 0.10 + guessDx * 0.6;
+    var top = Math.max(1, Math.floor((box.U - pad) / S));
+    var bot = Math.min(SH - 2, Math.ceil((box.D + pad) / S));
+    var m = new Uint8Array(SW * SH);
+    var x, y;
+    for (y = top; y <= bot; y++) {
+      for (x = 1; x < SW - 1; x++) {
+        var k = ((y * S) * W + x * S) * 4;
+        var R = px.d[k], G = px.d[k + 1], B = px.d[k + 2];
+        if (R > 195 && R - B > 62 && G - B > 32 && R - G < 85) m[y * SW + x] = 1;
+      }
+    }
+    // 闭运算：膨胀 2 次填掉字造成的洞，再腐蚀 2 次还原大小
+    function dil(src) {
+      var o = new Uint8Array(src.length);
+      for (var y2 = top; y2 <= bot; y2++) for (var x2 = 1; x2 < SW - 1; x2++) {
+        var i2 = y2 * SW + x2;
+        if (src[i2] || src[i2 - 1] || src[i2 + 1] || src[i2 - SW] || src[i2 + SW]) o[i2] = 1;
+      }
+      return o;
+    }
+    function ero(src) {
+      var o = new Uint8Array(src.length);
+      for (var y2 = top; y2 <= bot; y2++) for (var x2 = 1; x2 < SW - 1; x2++) {
+        var i2 = y2 * SW + x2;
+        if (src[i2] && src[i2 - 1] && src[i2 + 1] && src[i2 - SW] && src[i2 + SW]) o[i2] = 1;
+      }
+      return o;
+    }
+    for (var d1 = 0; d1 < 2; d1++) m = dil(m);
+    for (var e1 = 0; e1 < 2; e1++) m = ero(m);
+
+    var seen = new Uint8Array(SW * SH), stack = [], out = [];
+    // 圆盘直径 ≈ 0.86 格距，1/4 图上 ≈ 30px。给足余量以适配不同机型
+    var dia = guessDx * 0.86 / S;
+    var lo = Math.max(8, Math.round(dia * 0.70));
+    var hi = Math.max(lo + 4, Math.round(dia * 1.50));
+    for (var sy = top; sy <= bot; sy++) for (var sx = 1; sx < SW - 1; sx++) {
+      var id0 = sy * SW + sx;
+      if (!m[id0] || seen[id0]) continue;
+      var n = 0, sX = 0, sY = 0, mnX = 1e9, mxX = -1, mnY = 1e9, mxY = -1;
+      stack.length = 0; stack.push(id0); seen[id0] = 1;
+      while (stack.length) {
+        var id = stack.pop(), yy = (id / SW) | 0, xx = id % SW;
+        n++; sX += xx; sY += yy;
+        if (xx < mnX) mnX = xx; if (xx > mxX) mxX = xx;
+        if (yy < mnY) mnY = yy; if (yy > mxY) mxY = yy;
+        if (xx > 0 && m[id - 1] && !seen[id - 1]) { seen[id - 1] = 1; stack.push(id - 1); }
+        if (xx < SW - 1 && m[id + 1] && !seen[id + 1]) { seen[id + 1] = 1; stack.push(id + 1); }
+        if (yy > 0 && m[id - SW] && !seen[id - SW]) { seen[id - SW] = 1; stack.push(id - SW); }
+        if (yy < SH - 1 && m[id + SW] && !seen[id + SW]) { seen[id + SW] = 1; stack.push(id + SW); }
+      }
+      var w = mxX - mnX + 1, h = mxY - mnY + 1;
+      if (w < lo || w > hi || h < lo || h > hi) continue;
+      if (Math.abs(w - h) > Math.max(3, w * 0.22)) continue;
+      if (n < lo * lo * 0.5) continue;
+      out.push({ cx: sX / n * S, cy: sY / n * S });
+    }
+    return out;
+  }
+
+  // 一维聚类：间距小于 tol 的并成一列
+  function cluster(vals, tol) {
+    var a = vals.slice().sort(function (p, q) { return p - q; });
+    var g = [];
+    for (var i = 0; i < a.length; i++) {
+      var last = g.length ? g[g.length - 1] : null;
+      if (!last || a[i] - last[last.length - 1] > tol) g.push([a[i]]);
+      else last.push(a[i]);
+    }
+    return g.map(function (arr) {
+      var s = 0; for (var i = 0; i < arr.length; i++) s += arr[i];
+      return s / arr.length;
+    });
+  }
+
+  function fitColumns(centers, W, dx0) {
+    var ox = (W - 8 * dx0) / 2, dx = dx0, it, i;
+    for (it = 0; it < 5; it++) {
+      var si = 0, sc = 0, sii = 0, sic = 0, n = 0;
+      for (i = 0; i < centers.length; i++) {
+        var idx = Math.round((centers[i] - ox) / dx);
+        if (idx < 0 || idx > 8) continue;
+        si += idx; sc += centers[i]; sii += idx * idx; sic += idx * centers[i]; n++;
+      }
+      if (n < 3) break;
+      var den = n * sii - si * si;
+      if (Math.abs(den) < 1e-6) break;
+      var ndx = (n * sic - si * sc) / den;
+      if (!(ndx > 0) || !isFinite(ndx)) break;
+      dx = ndx;
+      ox = (sc - ndx * si) / n;
+    }
+    var errs = [];
+    for (i = 0; i < centers.length; i++) {
+      var k = Math.round((centers[i] - ox) / dx);
+      if (k < 0 || k > 8) continue;
+      errs.push(Math.abs(centers[i] - (ox + k * dx)));
+    }
+    errs.sort(function (p, q) { return p - q; });
+    return { dx: dx, ox: ox, res: errs.length ? errs[Math.floor(errs.length / 2)] : Infinity, n: errs.length };
+  }
+
+  /* ---------------- 3. 定位总入口 ---------------- */
+  function locate(px) {
+    var W = px.W, H = px.H;
+    var box = boardBox(px);
+    if (!box) return { err: '没找到棋盘区域。请截一张完整的对局画面（整个棋盘都在图里），别裁剪。' };
+    var span = box.D - box.U;
+    var guessDx = span / 10.13;             // 参考截图：上下各留 0.56 格，10.13 格高
+    if (guessDx < W * 0.05 || guessDx > W * 0.3) return { err: '棋盘比例不正常，可能截图被裁过。' };
+
+    var disks = findDisks(px, box, guessDx);
+    if (disks.length < 6) return { err: '棋子太少（只认出 ' + disks.length + ' 个），换张清楚点的截图试试。' };
+
+    var cs = cluster(disks.map(function (d) { return d.cx; }), Math.max(8, W * 0.019));
+    var diffs = [];
+    for (var i = 1; i < cs.length; i++) diffs.push(cs[i] - cs[i - 1]);
+    var cands = [guessDx];
+    for (var j = 0; j < diffs.length; j++) if (diffs[j] > W * 0.055) cands.push(diffs[j]);
+    var best = null;
+    for (var c = 0; c < cands.length; c++) {
+      if (!(cands[c] > W * 0.05 && cands[c] < W * 0.3)) continue;
+      var f = fitColumns(cs, W, cands[c]);
+      if (!(f.dx > W * 0.05 && f.dx < W * 0.3)) continue;
+      if (!best || f.res < best.res) best = f;
+    }
+    if (!best || best.res > 0.20 * best.dx) return { err: '棋盘格子没对齐（残差 ' + (best ? best.res.toFixed(1) : '?') + 'px），可能需要裁剪成只含棋盘的正视图。' };
+
+    var DX = best.dx;
+    var edge = (span - 9 * DX) / 2;         // 上下留白
+    var Y0;
+    if (edge > 0.15 * DX && edge < 1.4 * DX) Y0 = box.U + edge;
+    else Y0 = box.U + 0.56 * DX;            // 边界检测不可靠时退回经验值
+    return { X0: best.ox, DX: DX, Y0: Y0, DY: DX, box: box, nDisk: disks.length };
+  }
+
+  /* ---------------- 4. 单点特征 ---------------- */
+  // 字形特征：只取亮度通道。红/黑由 inkRg() 单独判，不能混在形状特征里 ——
+  // 归一化后的通道对「整体偏红」这种常量偏移完全不敏感，红黑会被抹平。
+  function featureRaw(px, cx, cy, DX) {
+    var W = px.W, d = px.d, H = px.H;
+    var half = R_HALF * DX;
+    var a = new Float32Array(NT);
+    for (var v = 0; v < NS; v++) {
+      for (var u = 0; u < NS; u++) {
+        var dxN = (u + 0.5) / NS * 2 - 1, dyN = (v + 0.5) / NS * 2 - 1;
+        if (dxN * dxN + dyN * dyN > 1.0) continue;      // 只取圆内
+        var x = Math.round(cx - half + (u + 0.5) * 2 * half / NS);
+        var y = Math.round(cy - half + (v + 0.5) * 2 * half / NS);
+        if (x < 0 || y < 0 || x >= W || y >= H) continue;
+        var k = (y * W + x) * 4;
+        var lum = 0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2];
+        var f = (212.8 - lum) / 200;
+        a[v * NS + u] = f < 0 ? 0 : (f > 1 ? 1 : f);
+      }
+    }
+    return a;
+  }
+
+  function feature(px, cx, cy, DX) {
+    return unitize(featureRaw(px, cx, cy, DX));
+  }
+
+  // 红 / 黑判定：只看字笔画的绝对偏红度（R-G）。
+  // 实测红字 76~84、黑字 4~8；木色底 54、格线接近 0，所以必须只取「很暗」的笔画像素 ——
+  // 圆盘边缘的阴影偏红（约 50），混进来会把黑字拉成红的。
+  function inkRg(px, cx, cy, DX) {
+    var W = px.W, d = px.d, H = px.H;
+    var R2 = 0.34 * DX, step = Math.max(1, Math.round(DX / 56));
+    var sum = 0, n = 0;
+    for (var y = Math.round(cy - R2); y <= cy + R2; y += step) {
+      if (y < 0 || y >= H) continue;
+      for (var x = Math.round(cx - R2); x <= cx + R2; x += step) {
+        var ddx = x - cx, ddy = y - cy;
+        if (ddx * ddx + ddy * ddy > R2 * R2) continue;
+        if (x < 0 || x >= W) continue;
+        var k = (y * W + x) * 4;
+        var R = d[k], G = d[k + 1];
+        if (0.299 * R + 0.587 * G + 0.114 * d[k + 2] >= 150) continue;
+        sum += R - G; n++;
+      }
+    }
+    return n >= 20 ? sum / n : -1;
+  }
+
+  // 木色圆盘占比：判断这个交叉点上有没有子
+  function hasPiece(px, cx, cy, DX) {
+    var W = px.W, d = px.d, H = px.H;
+    var R2 = R_OCC * DX, step = Math.max(1, Math.round(DX / 55));
+    var hit = 0, tot = 0;
+    for (var y = Math.round(cy - R2); y <= cy + R2; y += step) {
+      if (y < 0 || y >= H) continue;
+      for (var x = Math.round(cx - R2); x <= cx + R2; x += step) {
+        var ddx = x - cx, ddy = y - cy;
+        if (ddx * ddx + ddy * ddy > R2 * R2) continue;
+        if (x < 0 || x >= W) continue;
+        var k = (y * W + x) * 4;
+        if (d[k] > 185 && d[k] - d[k + 2] > 55) hit++;
+        tot++;
+      }
+    }
+    return tot ? hit / tot : 0;
+  }
+
+  function classify(f, tpl) {
+    var best = null, second = -9;
+    for (var t = 0; t < tpl.length; t++) {
+      var T = tpl[t], s = 0;
+      for (var i = 0; i < NT; i++) s += f[i] * T.a[i];
+      if (!best || s > best.s) { second = best ? best.s : -9; best = { key: T.key, s: s }; }
+      else if (s > second) second = s;
+    }
+    return { key: best.key, conf: best.s, margin: best.s - second };
+  }
+
+  // 只对红方或只对黑方成立的写法
+  var RED_ONLY = { '帥': 1, '仕': 1, '相': 1, '兵': 1 };
+  var BLACK_ONLY = { '將': 1, '士': 1, '象': 1, '卒': 1 };
+  var RG_RED = 40;      // R-G 高于此值判红
+
+  /* ---------------- 5. 整盘识别 ---------------- */
+  function scanGrid(px, geo, tpl) {
+    var cells = [], confs = [];
+    for (var j = 0; j <= 9; j++) {
+      var row = [], crow = [];
+      for (var i = 0; i <= 8; i++) {
+        var cx = geo.X0 + i * geo.DX, cy = geo.Y0 + j * geo.DY;
+        if (hasPiece(px, cx, cy, geo.DX) <= 0.30) { row.push(null); crow.push(0); continue; }
+        var r = classify(feature(px, cx, cy, geo.DX), tpl);
+        var rg = inkRg(px, cx, cy, geo.DX);
+        // 帥/將、仕/士、相/象、兵/卒 这四个字红黑写法完全不同，字形比颜色更可靠；
+        // 車/馬/炮 两边同字，只能靠颜色（实测红字 R-G≈80、黑字≈9，分得很开）
+        var side;
+        if (RED_ONLY[r.key]) side = 'R';
+        else if (BLACK_ONLY[r.key]) side = 'B';
+        else side = rg >= RG_RED ? 'R' : 'B';
+        row.push(side + r.key);
+        crow.push(+r.conf.toFixed(3));
+      }
+      cells.push(row); confs.push(crow);
+    }
+    return { cells: cells, confs: confs };
+  }
+
+  /* ---------------- 6. 棋理校验 ---------------- */
+  function validate(cells) {
+    var cnt = {}, warn = [];
+    for (var j = 0; j <= 9; j++) for (var i = 0; i <= 8; i++) {
+      var k = cells[j][i];
+      if (k) cnt[k] = (cnt[k] || 0) + 1;
+    }
+    var over = [];
+    for (var key in cnt) {
+      var ch = key.charAt(1);
+      if (cnt[key] > (LIMIT[ch] || 9)) over.push(key + '×' + cnt[key]);
+    }
+    if (over.length) warn.push('子数超出上限：' + over.join('、'));
+    if (!cnt['R帥']) warn.push('没找到红帅（可能有格子没认出来）');
+    if (!cnt['B將']) warn.push('没找到黑将（可能有格子没认出来）');
+    // 将帅必须在九宫
+    for (var j2 = 0; j2 <= 9; j2++) for (var i2 = 0; i2 <= 8; i2++) {
+      var k2 = cells[j2][i2];
+      if (!k2) continue;
+      var t = k2.charAt(1), side = k2.charAt(0);
+      if (t === '帥' && !(i2 >= 3 && i2 <= 5 && j2 >= 7)) warn.push('红帅不在九宫（' + i2 + ',' + j2 + '）');
+      if (t === '將' && !(i2 >= 3 && i2 <= 5 && j2 <= 2)) warn.push('黑将不在九宫（' + i2 + ',' + j2 + '）');
+      if ((t === '仕' || t === '士') && !isAdvisorSpot(j2, i2)) warn.push((side === 'R' ? '仕' : '士') + '位置不合法');
+      if ((t === '相' || t === '象') && !isElephantSpot(j2, i2)) warn.push((side === 'R' ? '相' : '象') + '位置不合法');
+    }
+    // 去重（同一类警告只留一条文字）
+    var uniq = [];
+    for (var w = 0; w < warn.length; w++) if (uniq.indexOf(warn[w]) < 0) uniq.push(warn[w]);
+    return uniq.slice(0, 6);
+  }
+
+  function findKey(cells, key) {
+    for (var j = 0; j <= 9; j++) for (var i = 0; i <= 8; i++) {
+      if (cells[j][i] === key) return { r: j, c: i };
+    }
+    return null;
+  }
+
+  function rotate180(cells) {
+    var out = [];
+    for (var j = 0; j <= 9; j++) {
+      var row = [];
+      for (var i = 0; i <= 8; i++) row.push(cells[9 - j][8 - i]);
+      out.push(row);
+    }
+    return out;
+  }
+  function mirrorLR(cells) {
+    return cells.map(function (row) { return row.slice().reverse(); });
+  }
+  function mirrorUD(cells) {
+    return cells.slice().reverse();
+  }
+
+  /* ---------------- 7. FEN ---------------- */
+  function cellsToFen(cells, side) {
+    var rows = [];
+    for (var j = 0; j <= 9; j++) {
+      var s = '', empty = 0;
+      for (var i = 0; i <= 8; i++) {
+        var k = cells[j][i];
+        if (!k) { empty++; continue; }
+        if (empty) { s += empty; empty = 0; }
+        var L = FEN_LETTER[k.charAt(1)];
+        s += k.charAt(0) === 'R' ? L.toUpperCase() : L;
+      }
+      if (empty) s += empty;
+      rows.push(s || '9');
+    }
+    return rows.join('/') + ' ' + (side === 'b' ? 'b' : 'w');
+  }
+
+  /* ---------------- 8. 对外：识别 ---------------- */
+  /**
+   * @param {HTMLImageElement|HTMLCanvasElement} img 已解码的图片
+   * @param {{autoFlip?:boolean}} opt
+   * @returns {object} { ok, cells, confs, flipped, geo, fen, stats, err }
+   */
+  function recognize(img, opt) {
+    opt = opt || {};
+    var px, geo, tpl;
+    try {
+      px = pixels(img);
+      geo = locate(px);
+      if (geo.err) return { ok: false, err: geo.err, px: px };
+      tpl = templates();
+    } catch (e) {
+      return { ok: false, err: '识别失败：' + (e && e.message ? e.message : e) };
+    }
+    var r = scanGrid(px, geo, tpl);
+
+    // 视角翻转：标准方向是红在下、黑在上；若红帅跑到上半场，整盘转 180°
+    // rawCells 保留与截图像素对齐的方向，界面上画圈标注要用它
+    var rawCells = r.cells, rawConfs = r.confs;
+    var flipped = false;
+    var rk = findKey(r.cells, 'R帥'), bk = findKey(r.cells, 'B將');
+    if (opt.autoFlip !== false && rk && bk && rk.r < bk.r) {
+      r.cells = rotate180(r.cells);
+      r.confs = rotate180(r.confs);
+      flipped = true;
+    }
+
+    var n = 0, low = 0;
+    for (var j = 0; j <= 9; j++) for (var i = 0; i <= 8; i++) {
+      if (!r.cells[j][i]) continue;
+      n++;
+      if (r.confs[j][i] < LOW_CONF) low++;
+    }
+    var warn = validate(r.cells);
+    var fen = cellsToFen(r.cells, 'w');
+    return {
+      ok: true, cells: r.cells, confs: r.confs,
+      rawCells: rawCells, rawConfs: rawConfs,
+      flipped: flipped,
+      geo: geo, px: px, fen: fen, side: 'w',
+      stats: { n: n, low: low, disks: geo.nDisk, warn: warn }
+    };
+  }
+
+  /* ---------------- 9. 对外：字模训练（换皮肤时用） ---------------- */
+  // cells: 10×9，元素为 'R車' / 'B將' 或 null；必须与截图局面完全一致
+  // 返回 { keys, buf }：keys 是字形（車馬炮…红黑共用），buf 是「类数 × 32×32」的 0..100 量化数据
+  function train(img, cells) {
+    var px = pixels(img);
+    var geo = locate(px);
+    if (geo.err) throw new Error(geo.err);
+    var sum = {}, cnt = {}, keys = [];
+    var j, i, k, t;
+    for (j = 0; j <= 9; j++) for (i = 0; i <= 8; i++) {
+      k = cells[j][i];
+      if (!k) continue;
+      var ch = k.charAt(1);
+      if (!sum[ch]) { sum[ch] = new Float64Array(NT); cnt[ch] = 0; keys.push(ch); }
+      var f = featureRaw(px, geo.X0 + i * geo.DX, geo.Y0 + j * geo.DY, geo.DX);
+      for (t = 0; t < NT; t++) sum[ch][t] += f[t];
+      cnt[ch]++;
+    }
+    var all = keys.slice().sort();
+    var buf = new Uint8Array(all.length * NT), off = 0;
+    for (var s = 0; s < all.length; s++) {
+      var o = sum[all[s]], c = cnt[all[s]];
+      for (t = 0; t < NT; t++) buf[off++] = Math.round(Math.max(0, Math.min(1, o[t] / c)) * 100);
+    }
+    return { keys: all, buf: buf, counts: all.map(function (kk) { return kk + ':' + cnt[kk]; }) };
+  }
+
+  global.XiangqiRecognizeFactory = function () {
+    return {
+      recognize: recognize,
+      train: train,
+      cellsToFen: cellsToFen,
+      rotate180: rotate180,
+      mirrorLR: mirrorLR,
+      mirrorUD: mirrorUD,
+      validate: validate,
+      LOW_CONF: LOW_CONF,
+      // 调试用
+      _pixels: pixels,
+      _inkRg: inkRg,
+      _locate: locate
+    };
+  };
+})(typeof window !== 'undefined' ? window : this);
+
+</script>
+<script>
 /* ============================================================
  *  中国象棋 · 智能分析  —— 界面层
  *  依赖 core（XiangqiCoreFactory）提供规则 / 评估 / 搜索
@@ -4107,6 +4814,334 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
     el.toast.style.opacity = '1';
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { el.toast.style.opacity = '0'; }, 1800);
+  }
+
+  /* ============================================================
+   *  5b. 截图识局
+   *  把天天象棋的手机截图认成局面：原图上标出识别到的子，低置信的标黄，
+   *  点格子可以改；确认后直接载入棋盘并分析。
+   * ============================================================ */
+  var recEng = null, recState = null;
+
+  var REC_KEYS = ['R帥', 'R仕', 'R相', 'R馬', 'R車', 'R炮', 'R兵',
+                  'B將', 'B士', 'B象', 'B馬', 'B車', 'B炮', 'B卒'];
+
+  function recId(x) { return document.getElementById(x); }
+
+  function recOpen() {
+    if (!recEng && typeof XiangqiRecognizeFactory === 'function') recEng = XiangqiRecognizeFactory();
+    recId('recMask').classList.add('on');
+    if (!recState) recReset();
+  }
+
+  function recClose() {
+    recId('recMask').classList.remove('on');
+    recHideMenu();
+  }
+
+  function recReset() {
+    recState = null;
+    recId('recDrop').style.display = '';
+    recId('recStage').style.display = 'none';
+    recId('recRotate').style.display = 'none';
+    recId('recMirror').style.display = 'none';
+    recId('recAgain').style.display = 'none';
+    recId('recApply').disabled = true;
+    recId('recInfo').innerHTML = '<span class="tip">用天天象棋手机版的对局截图即可。识别器会自动找棋盘、认棋子、判断是否需要翻转，' +
+      '并把认不太准的格子圈成黄色，点一下就能改。</span>';
+    recHideMenu();
+  }
+
+  function recTakeFile(file) {
+    if (!file) return;
+    if (!/^image\//.test(file.type || '')) { toast('这好像不是图片'); return; }
+    if (!recEng) recEng = XiangqiRecognizeFactory();
+    var url = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function () {
+      URL.revokeObjectURL(url);
+      recRun(img);
+    };
+    img.onerror = function () {
+      URL.revokeObjectURL(url);
+      recId('recInfo').innerHTML = '<span class="err">这张图打不开，换一张试试。</span>';
+    };
+    img.src = url;
+  }
+
+  function recRun(img) {
+    recId('recInfo').innerHTML = '<span class="tip">正在识别…（大图可能要一两秒）</span>';
+    recId('recDrop').style.display = 'none';
+    // 让「正在识别」先画出来
+    setTimeout(function () {
+      var r;
+      try { r = recEng.recognize(img); }
+      catch (e) { r = { ok: false, err: String((e && e.message) || e) }; }
+      if (!r.ok) {
+        recId('recDrop').style.display = '';
+        recId('recStage').style.display = 'none';
+        recId('recAgain').style.display = '';   // 失败时最需要的就是「换一张」
+        recId('recApply').disabled = true;
+        recId('recInfo').innerHTML = '<span class="err">' + _esc(r.err || '识别失败') + '</span>';
+        return;
+      }
+      recState = {
+        img: img,
+        res: r,
+        raw: r.rawCells.map(function (row) { return row.slice(); }),
+        conf: r.rawConfs,
+        autoRot: r.flipped,
+        mirror: false,
+        side: 'w'
+      };
+      recId('recStage').style.display = '';
+      recId('recRotate').style.display = '';
+      recId('recMirror').style.display = '';
+      recId('recAgain').style.display = '';
+      recId('recApply').disabled = false;
+      Array.prototype.forEach.call(recId('recSide').querySelectorAll('.chip'), function (c) {
+        c.classList.toggle('on', c.getAttribute('data-side') === 'w');
+      });
+      recState.side = 'w';
+      recPaint();
+      recSay();
+    }, 24);
+  }
+
+  // 最终（标准方向）的棋盘
+  function recFinal() {
+    var c = recState.raw.map(function (row) { return row.slice(); });
+    if (recState.mirror) c = recEng.mirrorLR(c);
+    if (recState.autoRot) c = recEng.rotate180(c);
+    return c;
+  }
+
+  function recView() {
+    var geo = recState.res.geo;
+    return {
+      x: geo.X0 - geo.DX * 0.78,
+      y: geo.Y0 - geo.DY * 0.78,
+      w: geo.DX * (8 + 1.56),
+      h: geo.DY * (9 + 1.56)
+    };
+  }
+
+  function recPaint() {
+    var cv = recId('recCanvas'), st = recState, r = st.res, geo = r.geo;
+    // 原图先缩到统一尺度留一份底图，后面只裁棋盘那一块显示，棋子才看得清
+    if (!st.base) {
+      var bcv = document.createElement('canvas');
+      bcv.width = r.px.W; bcv.height = r.px.H;
+      bcv.getContext('2d').drawImage(st.img, 0, 0, bcv.width, bcv.height);
+      st.base = bcv;
+    }
+    var v = recView();
+    cv.width = Math.round(v.w); cv.height = Math.round(v.h);
+    var g = cv.getContext('2d');
+    g.clearRect(0, 0, cv.width, cv.height);
+    g.drawImage(st.base, v.x, v.y, v.w, v.h, 0, 0, cv.width, cv.height);
+    var lw = Math.max(2.5, geo.DX * 0.055);
+    var rad = geo.DX * 0.47;        // 比棋子（半径约 0.43 格）大出一圈，否则圈会压在棋子自带描边上
+    for (var j = 0; j <= 9; j++) {
+      for (var i = 0; i <= 8; i++) {
+        var k = st.raw[j][i];
+        if (!k) continue;
+        var cx = geo.X0 + i * geo.DX - v.x, cy = geo.Y0 + j * geo.DY - v.y;
+        var low = (st.conf[j][i] || 0) < recEng.LOW_CONF;
+        g.beginPath();
+        g.arc(cx, cy, rad, 0, Math.PI * 2);
+        if (low) {
+          g.fillStyle = 'rgba(255,196,20,.26)';
+          g.fill();
+          // 先垫一道白边，深色棋子和深色底上都看得见
+          g.strokeStyle = 'rgba(255,255,255,.75)';
+          g.lineWidth = lw * 2.4;
+          g.stroke();
+          g.strokeStyle = '#e09000';
+          g.lineWidth = lw * 1.5;
+        } else {
+          g.strokeStyle = 'rgba(255,255,255,.5)';
+          g.lineWidth = lw * 1.9;
+          g.stroke();
+          g.strokeStyle = k.charAt(0) === 'R' ? 'rgba(186,38,32,.85)' : 'rgba(26,34,52,.82)';
+          g.lineWidth = lw;
+        }
+        g.stroke();
+      }
+    }
+  }
+
+  function recSay() {
+    var st = recState;
+    // 用户可能改过子，统计和棋理校验都要按当前局面重算，不能沿用识别时那份
+    var n = 0, low = 0, j, i;
+    for (j = 0; j <= 9; j++) for (i = 0; i <= 8; i++) {
+      if (!st.raw[j][i]) continue;
+      n++;
+      if ((st.conf[j][i] || 0) < recEng.LOW_CONF) low++;
+    }
+    var warn = recEng.validate(recFinal());
+    var txt = '识别到 <b>' + n + '</b> 个子 · 低置信 <b class="' + (low ? 'warn' : 'ok') + '">' + low + '</b> 个 · 棋理校验 ';
+    txt += warn.length ? '<span class="warn">' + _esc(warn.join('；')) + '</span>' : '<span class="ok">通过</span>';
+    txt += '<br>';
+    txt += '<span class="tip">' + (st.res.flipped ? '原图是翻转视角（红在上）' : '原图是标准方向（红在下）') +
+      '，当前' + (st.autoRot ? '已转正为红在下' : '保持原图方向') +
+      (st.mirror ? '，且左右镜像过' : '') + '。点「旋转 180°」「左右镜像」可以调。</span>';
+    if (low) txt += '<br><span class="tip">黄色圈起来的格子机器拿不准，点它可以直接改。</span>';
+    recId('recInfo').innerHTML = txt;
+  }
+
+  function recHideMenu() {
+    var m = recId('recMenu');
+    if (m) { m.style.display = 'none'; m.innerHTML = ''; }
+  }
+
+  function recShowMenu(i, j, ev) {
+    var menu = recId('recMenu'), stage = recId('recStage');
+    var sr = stage.getBoundingClientRect();
+    menu.innerHTML = '';
+    REC_KEYS.forEach(function (k) {
+      var d = document.createElement('i');
+      d.textContent = k.charAt(1);
+      if (k.charAt(0) === 'R') d.className = 'r';
+      d.title = (k.charAt(0) === 'R' ? '红方 ' : '黑方 ') + k.charAt(1);
+      d.onclick = function () {
+        recState.raw[j][i] = k;
+        recHideMenu(); recPaint(); recSay();
+      };
+      menu.appendChild(d);
+    });
+    var none = document.createElement('i');
+    none.className = 'none';
+    none.textContent = '这里没有棋子';
+    none.title = '这里没有棋子';
+    none.onclick = function () {
+      recState.raw[j][i] = null;
+      recHideMenu(); recPaint(); recSay();
+    };
+    menu.appendChild(none);
+
+    menu.style.display = 'grid';
+    menu.style.left = '0px';
+    menu.style.top = '0px';
+    var mh = menu.offsetHeight, mw = menu.offsetWidth;
+    var x = ev.clientX - sr.left, y = ev.clientY - sr.top;
+    var top = y + 14;
+    if (top + mh > sr.height) top = y - mh - 14;
+    menu.style.left = Math.max(mw / 2 + 2, Math.min(sr.width - mw / 2 - 2, x)) + 'px';
+    menu.style.top = Math.max(2, top) + 'px';
+  }
+
+  function recOnCanvas(ev) {
+    if (!recState) return;
+    ev.stopPropagation();
+    var cv = recId('recCanvas'), rect = cv.getBoundingClientRect(), v = recView();
+    var x = (ev.clientX - rect.left) * (cv.width / rect.width) + v.x;
+    var y = (ev.clientY - rect.top) * (cv.height / rect.height) + v.y;
+    var geo = recState.res.geo;
+    var i = Math.round((x - geo.X0) / geo.DX), j = Math.round((y - geo.Y0) / geo.DY);
+    if (i < 0 || i > 8 || j < 0 || j > 9) { recHideMenu(); return; }
+    recShowMenu(i, j, ev);
+  }
+
+  function recApply() {
+    if (!recState) return;
+    var cells = recFinal();
+    var fen = recEng.cellsToFen(cells, recState.side);
+    var pos;
+    try { pos = core.fromFen(fen); }
+    catch (e) { toast('局面转换失败'); return; }
+    cancelAnalysis();
+    G.pos = pos;
+    G.lastMove = null;
+    G.sel = -1;
+    G.hover = null;
+    G.analysis = null;
+    G.result = null;
+    G.log = [];
+    G.quietPlies = 0;
+    G.hashSeq = [];
+    G.jobId++;
+    recClose();
+    setTab('game');
+    renderAll();
+    if (G.auto) runAnalysis();
+    var n = 0;
+    for (var j = 0; j <= 9; j++) for (var i = 0; i <= 8; i++) if (cells[j][i]) n++;
+    toast('已载入识别局面（' + n + ' 个子）');
+  }
+
+  function recBind() {
+    recId('btnRec').addEventListener('click', recOpen);
+    recId('recClose').addEventListener('click', recClose);
+    recId('recMask').addEventListener('click', function (e) {
+      if (e.target === recId('recMask')) recClose();
+    });
+    recId('recDrop').addEventListener('click', function () { recId('recFile').click(); });
+    recId('recFile').addEventListener('change', function () {
+      var f = this.files && this.files[0];
+      this.value = '';
+      recTakeFile(f);
+    });
+    recId('recAgain').addEventListener('click', function () {
+      recReset();
+      recId('recFile').click();
+    });
+    recId('recCanvas').addEventListener('click', recOnCanvas);
+    recId('recRotate').addEventListener('click', function () {
+      if (!recState) return;
+      recState.autoRot = !recState.autoRot;
+      recSay();
+    });
+    recId('recMirror').addEventListener('click', function () {
+      if (!recState) return;
+      recState.mirror = !recState.mirror;
+      recSay();
+    });
+    recId('recApply').addEventListener('click', recApply);
+    recId('recSide').addEventListener('click', function (e) {
+      var c = e.target;
+      while (c && c !== recId('recSide') && !(c.getAttribute && c.getAttribute('data-side'))) c = c.parentNode;
+      if (!c || c === recId('recSide') || !recState) return;
+      recState.side = c.getAttribute('data-side');
+      Array.prototype.forEach.call(recId('recSide').querySelectorAll('.chip'), function (x) {
+        x.classList.toggle('on', x === c);
+      });
+    });
+    document.addEventListener('click', function (e) {
+      var m = recId('recMenu');
+      if (m && m.style.display !== 'none' && !m.contains(e.target)) recHideMenu();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && recId('recMask').classList.contains('on')) recClose();
+    });
+    // 拖放 + 粘贴（电脑上最顺手的方式）
+    var drop = recId('recDrop');
+    ['dragenter', 'dragover'].forEach(function (t) {
+      drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.add('drag'); });
+    });
+    ['dragleave', 'drop'].forEach(function (t) {
+      drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.remove('drag'); });
+    });
+    drop.addEventListener('drop', function (e) {
+      var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) { recId('recMask').classList.add('on'); recTakeFile(f); }
+    });
+    document.addEventListener('paste', function (e) {
+      var items = e.clipboardData && e.clipboardData.items;
+      if (!items) return;
+      for (var i = 0; i < items.length; i++) {
+        if (items[i].type && items[i].type.indexOf('image') === 0) {
+          var f = items[i].getAsFile();
+          if (f) {
+            e.preventDefault();
+            recId('recMask').classList.add('on');
+            recTakeFile(f);
+          }
+          return;
+        }
+      }
+    });
   }
 
   /* ============================================================
@@ -5154,6 +6189,7 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
         if (e.key === 'ArrowRight') { e.preventDefault(); setBladeCursor(G.blade.cursor + 1); }
       }
     });
+    recBind();
   }
 
   async function boot() {
