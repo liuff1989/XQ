@@ -415,6 +415,57 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
  * ============================================================ */
 .mobile-nav { display: none; }
 
+/* 手机端常驻回放条：默认不显示，只在「棋谱 / 飞刀」且已载入时由 JS 打开 */
+.play-dock { display: none; }
+.pd-top { display: flex; align-items: center; gap: 9px; }
+.pd-bar {
+  position: relative; flex: 1; height: 24px; display: flex; align-items: center;
+  cursor: pointer; touch-action: manipulation;
+}
+.pd-bar::before {
+  content: ''; position: absolute; left: 0; right: 0; height: 5px;
+  border-radius: 3px; background: #e4e9f1;
+}
+.pd-bar i {
+  position: relative; display: block; height: 5px; width: 0; border-radius: 3px;
+  background: linear-gradient(90deg, #7d92b5, var(--accent));
+  transition: width .18s ease;
+}
+.pd-count { font-size: 11.5px; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pd-trap {
+  flex: none; min-height: 0; padding: 3px 9px; font-size: 11.5px; border-radius: 7px;
+  color: #a8443d; border-color: #f0d2ce; background: #fdf5f4; white-space: nowrap;
+}
+.pd-trap.on { background: #f6e3e1; border-color: #e0b7b2; font-weight: 700; }
+.pd-nav {
+  flex: none; min-height: 0; padding: 3px 9px; font-size: 11.5px; border-radius: 7px;
+  color: var(--text-2); background: #f4f6fa; border-color: var(--line); white-space: nowrap;
+}
+.pd-practice {
+  flex: none; min-height: 0; padding: 3px 9px; font-size: 11.5px; border-radius: 7px;
+  color: var(--accent); background: #eef3fb; border-color: #cfe0f4; white-space: nowrap;
+}
+.pd-practice.on { background: #fbeceb; border-color: #f0d2ce; color: #a8443d; }
+.pd-row { display: flex; gap: 6px; }
+.pd-row button { flex: none; padding: 0 11px; font-weight: 600; }
+.pd-row #pdPrev, .pd-row #pdNext { flex: 1; font-size: 13.5px; }
+.pd-row #pdPlay { width: 44px; padding: 0; font-size: 15px; letter-spacing: 0; }
+.pd-row #pdPlay.playing { background: #eef3fb; border-color: #c3d2ea; color: var(--accent); }
+
+/* 练习模式下回放条换一副面孔：题目和判分直接贴在棋盘下沿 */
+.pd-quiz { display: none; flex-direction: column; gap: 7px; }
+.pd-quiz.on { display: flex; }
+.pd-q {
+  font-size: 12.5px; line-height: 1.5; color: var(--text-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pd-q b { color: var(--text); }
+.pd-q.ok { color: var(--green); font-weight: 700; }
+.pd-q.bad { color: var(--red); font-weight: 700; }
+.pd-qbtns { display: flex; gap: 6px; }
+.pd-qbtns button { flex: 1; padding: 0 8px; font-size: 13px; }
+.pd-qbtns #pdGoto { flex: 1.6; }
+
 /* 触屏上没有「悬停」，悬停样式会黏在手指刚点过的元素上 */
 @media (hover: none) {
   .lib-item:hover, .blade-item:hover, .teach-item:hover, .key-item:hover,
@@ -462,6 +513,11 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
   .card + .card { margin-top: 10px; }
   .board-card { padding: 7px; }
 
+  /* 手机上状态栏两侧都字多，先保证「谁走子」不被拆行 */
+  .status-bar { align-items: flex-start; font-size: 12px; }
+  .status-bar .turn { flex: none; white-space: nowrap; }
+  .status-bar .engine-state { text-align: right; line-height: 1.45; min-width: 0; }
+
   /* 触控目标放大 */
   button { min-height: 40px; padding: 9px 14px; font-size: 13.5px; }
   .chip { padding: 8px 12px; font-size: 13px; }
@@ -484,6 +540,30 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
 
   .sum-grid { gap: 8px; }
   .quiz-box, .quiz-q { font-size: 13px; }
+
+  /* 回放条：贴底常驻。眼睛在棋盘上，手指在屏幕下沿，翻页不用滚回面板 */  .play-dock.on {
+    display: flex; flex-direction: column; gap: 8px;
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 45;
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+    background: rgba(255, 255, 255, .97);
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -6px 22px rgba(23, 35, 58, .10);
+    animation: dockIn .18s ease-out;
+  }
+  @keyframes dockIn { from { transform: translateY(100%); } to { transform: none; } }
+  /* 底部让出回放条的高度，否则最后一张卡会被压住 */
+  body.dock-on .app { padding-bottom: calc(126px + env(safe-area-inset-bottom)); }
+  /* 回放条把「棋盘 / 面板」跳转也收编了，原来悬在右下角的两个圆按钮跟着退休，
+     它们会压住卡片标题（比如「棋谱分析中 27 / 34」） */
+  body.dock-on .mobile-nav { display: none; }
+  /* 面板深处的同款回放条会重复，收起来（陷阱按钮已搬到回放条上） */
+  body.dock-on .playbar { display: none; }
+
+  /* 练习开关与答题都挪到回放条上，面板里那张卡在手机上就没有意义了 */
+  body.book-mode #bookPracticeCard { display: none; }
+  /* 状态栏那句「轮到你了」和答题条重复 */
+  body.practicing .board-card > .status-bar:last-of-type { display: none; }
 
   /* 浮动跳转 */
   .mobile-nav {
@@ -875,6 +955,32 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
         <div class="blade-moves" id="bladeMoves"></div>
       </div>
     </aside>
+  </div>
+
+  <!-- 手机端常驻回放条：不用滚回面板深处就能翻页 -->
+  <div class="play-dock" id="playDock">
+    <div class="pd-top">
+      <div class="pd-bar" id="pdBar" title="点进度条任意位置可直接跳转"><i id="pdFill"></i></div>
+      <span class="pd-count" id="pdCount">0 / 0</span>
+      <button type="button" class="pd-trap" id="pdTrap" style="display:none">陷阱</button>
+      <button type="button" class="pd-practice" id="pdPractice" style="display:none">练习</button>
+      <button type="button" class="pd-nav" id="pdNav">面板 ▸</button>
+    </div>
+    <div class="pd-quiz" id="pdQuiz">
+      <div class="pd-q" id="pdQ"></div>
+      <div class="pd-qbtns">
+        <button type="button" id="pdHint">提示</button>
+        <button type="button" id="pdAnswer">看答案</button>
+        <button type="button" class="primary" id="pdGoto">按棋谱继续 ▶</button>
+      </div>
+    </div>
+    <div class="pd-row" id="pdRow">
+      <button type="button" id="pdFirst" title="回到开局">⏮</button>
+      <button type="button" id="pdPrev">◀ 上一步</button>
+      <button type="button" class="primary" id="pdNext">下一步 ▶</button>
+      <button type="button" id="pdLast" title="跳到末尾">⏭</button>
+      <button type="button" id="pdPlay" title="自动播放">▷</button>
+    </div>
   </div>
 
   <div class="mobile-nav" id="mobileNav">
@@ -4045,7 +4151,9 @@ var XQ_REC_TPL = {
       });
     }
     // 评分热区
-    if (G.heat && G.analysis && G.analysis.results.length && !practiceLocked()) {
+    // 练习模式一概不画：未作答时会直接剧透，作答后一片色块也会把绿色谱着箭头埋掉
+    var practicing = (G.tab === 'book' && G.book.practice);
+    if (G.heat && !practicing && G.analysis && G.analysis.results.length && !practiceLocked()) {
       var res = G.analysis.results, best = res[0].score, worst = res[res.length - 1].score;
       var span = Math.max(1, best - worst);
       var bySquare = {};
@@ -4517,6 +4625,124 @@ var XQ_REC_TPL = {
     renderEval(); renderSuggest(); renderCandidates(); renderLog(); renderStatus(); draw(); refreshButtons();
     if (G.tab === 'book') renderBook();
     if (G.tab === 'blade') renderBlade();
+    renderDock();
+  }
+
+  /* ============================================================
+   *  3b. 手机端常驻回放条
+   *  棋盘在上、面板在下的单列布局里，原先把「上一步 / 下一步」放在面板深处，
+   *  翻一手就得滚回去再滚回来。这里做成贴底的常驻条，任何时候都在手指边上。
+   * ============================================================ */
+  function dockInfo() {
+    if (G.tab === 'book' && G.book.record) {
+      return { cur: G.book.cursor, total: G.book.record.count, trap: 0, canPlay: true };
+    }
+    if (G.tab === 'blade' && G.blade.record) {
+      var m = G.blade.meta;
+      return { cur: G.blade.cursor, total: G.blade.record.count, trap: m ? m.trap.ply : 0, canPlay: false };
+    }
+    return null;
+  }
+
+  function renderDock() {
+    if (!el.pdDock) return;
+    var s = dockInfo();
+    if (!s) {
+      if (el.pdDock.classList.contains('on')) {
+        el.pdDock.classList.remove('on');
+        document.body.classList.remove('dock-on');
+      }
+      return;
+    }
+    el.pdDock.classList.add('on');
+    document.body.classList.add('dock-on');
+    el.pdCount.textContent = s.cur + ' / ' + s.total;
+    el.pdFill.style.width = (s.total ? (s.cur / s.total) * 100 : 0) + '%';
+    el.pdFirst.disabled = el.pdPrev.disabled = s.cur <= 0;
+    el.pdLast.disabled = el.pdNext.disabled = s.cur >= s.total;
+    // 飞刀页把「跳到陷阱点」搬到这里，位置比面板里更顺手
+    if (s.trap) {
+      var atTrap = s.cur === s.trap;
+      el.pdTrap.style.display = '';
+      el.pdTrap.textContent = atTrap ? '陷阱点 ' + s.trap : '陷阱 ' + s.trap;
+      el.pdTrap.classList.toggle('on', atTrap);
+    } else {
+      el.pdTrap.style.display = 'none';
+    }
+    if (s.canPlay) {
+      var playing = !!G.book.playTimer;
+      el.pdPlay.style.display = '';
+      el.pdPlay.textContent = playing ? '❚❚' : '▷';
+      el.pdPlay.classList.toggle('playing', playing);
+    } else {
+      el.pdPlay.style.display = 'none';
+    }
+    // 练习模式：回放条换一副面孔，题目与判分贴在棋盘下沿，作答时不用低头找面板
+    var practicing = (G.tab === 'book' && G.book.practice);
+    if (el.pdPractice) {
+      if (G.tab === 'book') {
+        el.pdPractice.style.display = '';
+        el.pdPractice.textContent = practicing ? '退出练习' : '练习';
+        el.pdPractice.classList.toggle('on', practicing);
+      } else {
+        el.pdPractice.style.display = 'none';
+      }
+    }
+    el.pdQuiz.classList.toggle('on', practicing);
+    el.pdRow.style.display = practicing ? 'none' : '';
+    if (practicing) renderDockQuiz();
+    syncDockNav();
+  }
+
+  function renderDockQuiz() {
+    var b = G.book, q = b.quiz, fb = b.fb;
+    if (!q) {
+      el.pdQ.className = 'pd-q';
+      el.pdQ.textContent = b.record ? '已练完全谱 —— 关掉练习模式，或把光标移回前面继续' : '还没有载入棋谱';
+      el.pdHint.disabled = el.pdAnswer.disabled = el.pdGoto.disabled = true;
+      return;
+    }
+    el.pdHint.disabled = !!fb;
+    el.pdAnswer.disabled = !!fb;
+    el.pdGoto.disabled = !fb;
+    if (fb) {
+      el.pdQ.className = 'pd-q ' + (fb.right ? 'ok' : 'bad');
+      el.pdQ.innerHTML = fb.right
+        ? '✓ 与棋谱一致'
+        : '✗ 谱着是 ' + _esc(q.san) + ' —— 看棋盘上绿色箭头';
+    } else if (b.analyzing) {
+      // 整盘分析没跑完时不能落子，得说清楚，否则点棋盘一点反应都没有
+      var pr = b.prog || { i: 0, total: 0 };
+      el.pdQ.className = 'pd-q';
+      el.pdQ.innerHTML = '正在分析棋谱 ' + pr.i + ' / ' + pr.total + '，跑完就能作答';
+    } else if (b.hint && q.bestSan) {
+      el.pdQ.className = 'pd-q';
+      el.pdQ.innerHTML = '提示：引擎首选 <b>' + _esc(q.bestSan) + '</b>（棋盘上金色箭头）';
+    } else {
+      el.pdQ.className = 'pd-q';
+      el.pdQ.innerHTML = '第 <b>' + q.ply + '</b> 手 · ' + (q.side === RED ? '红方' : '黑方') +
+        '行棋 —— 在棋盘上走子作答';
+    }
+  }
+
+  // 「面板 ▸ / ◂ 棋盘」随滚动位置自动换向，省得用户自己判断该往哪边翻
+  function syncDockNav() {
+    if (!el.pdNav) return;
+    if (!dockInfo()) { el.pdNav.style.display = 'none'; return; }
+    el.pdNav.style.display = '';
+    var card = document.querySelector('.board-card');
+    var boardVisible = card ? card.getBoundingClientRect().bottom > 140 : true;
+    el.pdNav.textContent = boardVisible ? '面板 ▸' : '◂ 棋盘';
+    el.pdNav.setAttribute('data-go', boardVisible ? 'panel' : 'board');
+  }
+
+  function dockSeek(i) {
+    if (G.tab === 'book') setBookCursor(i);
+    else if (G.tab === 'blade') setBladeCursor(i);
+  }
+  function dockStep(d) {
+    var s = dockInfo();
+    if (s) dockSeek(s.cur + d);
   }
 
   function refreshButtons() {
@@ -4532,7 +4758,7 @@ var XQ_REC_TPL = {
       el.btnUndo.disabled = G.blade.cursor <= 0;
       el.btnStop.disabled = true;
       el.hintBar.textContent = G.blade.record
-        ? '点「跳到陷阱点」看那一眼 · ◀ ▶ 逐步回放 · 点批注可跳转'
+        ? '逐步回放看细节 · 标红那手就是陷阱 · 点批注可跳转'
         : '从右侧挑一把飞刀，摆到棋盘上逐手看';
     } else {
       el.btnUndo.disabled = !G.log.length;
@@ -5279,6 +5505,19 @@ var XQ_REC_TPL = {
     if (G.tab !== 'book') setTab('book');
     gotoCursor(0);
     startBookAnalysis(rec);
+    toBoardSoon();
+  }
+
+  // 手机上「载入」按钮在面板里，点完拍子就跑掉了。把棋盘拉回眼前，
+  // 回放条贴在底部，接着就能直接翻页。
+  function toBoardSoon() {
+    if (!(window.matchMedia && window.matchMedia('(max-width: 760px)').matches)) return;
+    setTimeout(function () {
+      var card = document.querySelector('.board-card');
+      if (!card) return;
+      var y = card.getBoundingClientRect().top + (window.pageYOffset || document.documentElement.scrollTop || 0) - 58;
+      window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+    }, 60);
   }
 
   function startBookAnalysis(rec) {
@@ -5377,6 +5616,7 @@ var XQ_REC_TPL = {
     G.analysis = null; G.sel = -1; G.hover = null;
     renderAll();
     renderBlade();
+    toBoardSoon();
   }
 
   function renderBladeList() {
@@ -5594,6 +5834,7 @@ var XQ_REC_TPL = {
     renderBookMoves();
     renderQuiz();
     if (G.tab === 'book') drawCurve();
+    renderDock();          // 作答 / 看答案 / 提示都只走 renderBook，回放条要跟着刷新
   }
 
   function renderBookStats() {
@@ -5745,9 +5986,16 @@ var XQ_REC_TPL = {
         '</tr>';
     }
     el.bookMoves.innerHTML = '<table class="log"><thead><tr><th>回合</th><th>红方</th><th style="text-align:right">评估</th><th>黑方</th><th style="text-align:right">评估</th></tr></thead><tbody>' + rows + '</tbody></table>';
+    // 只滚着法列表本身。早先这里用 scrollIntoView，会把**整个页面**滚到当前着法上，
+    // 手机上分析过程中页面一直在跳，棋盘瞬间被甩到屏幕外。
     var cur = el.bookMoves.querySelector('td.ply.cur');
-    if (cur && cur.scrollIntoView) { try { cur.scrollIntoView({ block: 'nearest' }); } catch (e) { } }
-    else el.bookMoves.scrollTop = 0;
+    if (cur) {
+      var box = el.bookMoves;
+      var top = cur.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+      if (top < box.scrollTop || top + cur.offsetHeight > box.scrollTop + box.clientHeight) {
+        box.scrollTop = Math.max(0, top - box.clientHeight * 0.4);
+      }
+    } else el.bookMoves.scrollTop = 0;
   }
   function bookCell(mv, st, ply) {
     if (!mv) return '<td class="ply"></td><td class="ev"></td>';
@@ -5777,11 +6025,13 @@ var XQ_REC_TPL = {
       if (!bb.record || bb.cursor >= bb.record.count) { stopAutoPlay(); return; }
       gotoCursor(bb.cursor + 1);
     }, 750);
+    renderDock();
   }
   function stopAutoPlay() {
     var b = G.book;
     if (b.playTimer) { clearInterval(b.playTimer); b.playTimer = null; }
     if (el.btnBookPlay) el.btnBookPlay.textContent = '▶ 播放';
+    renderDock();
   }
 
   /* ---------- 练习 ---------- */
@@ -5945,7 +6195,12 @@ var XQ_REC_TPL = {
       bladeSolves: $('bladeSolves'), bladeWatch: $('bladeWatch'), bladeTips: $('bladeTips'),
       bladeMovesCard: $('bladeMovesCard'), bladeMoves: $('bladeMoves'), bladeCursorInfo: $('bladeCursorInfo'),
       btnBladeFirst: $('btnBladeFirst'), btnBladePrev: $('btnBladePrev'), btnBladeJumpTrap: $('btnBladeJumpTrap'),
-      btnBladeNext: $('btnBladeNext'), btnBladeLast: $('btnBladeLast')
+      btnBladeNext: $('btnBladeNext'), btnBladeLast: $('btnBladeLast'),
+      pdDock: $('playDock'), pdBar: $('pdBar'), pdFill: $('pdFill'), pdCount: $('pdCount'),
+      pdTrap: $('pdTrap'), pdNav: $('pdNav'), pdFirst: $('pdFirst'), pdPrev: $('pdPrev'), pdNext: $('pdNext'),
+      pdLast: $('pdLast'), pdPlay: $('pdPlay'), pdRow: $('pdRow'), pdQuiz: $('pdQuiz'), pdQ: $('pdQ'),
+      pdPractice: $('pdPractice'),
+      pdHint: $('pdHint'), pdAnswer: $('pdAnswer'), pdGoto: $('pdGoto')
     };
     canvas.addEventListener('click', onCanvasClick);
     el.btnNew.addEventListener('click', newGame);
@@ -5992,6 +6247,50 @@ var XQ_REC_TPL = {
     }
     el.tabBook.addEventListener('click', function () { setTab('book'); });
     if (el.tabBlade) el.tabBlade.addEventListener('click', function () { setTab('blade'); });
+
+    /* ---------- 手机回放条 ---------- */
+    if (el.pdDock) {
+      el.pdFirst.addEventListener('click', function () { dockSeek(0); });      el.pdPrev.addEventListener('click', function () { dockStep(-1); });
+      el.pdNext.addEventListener('click', function () { dockStep(1); });
+      el.pdLast.addEventListener('click', function () {
+        var s = dockInfo();
+        if (s) dockSeek(s.total);
+      });
+      el.pdPlay.addEventListener('click', toggleAutoPlay);
+      el.pdTrap.addEventListener('click', function () {
+        var s = dockInfo();
+        if (s && s.trap) setBladeCursor(s.trap);
+      });
+      // 进度条：点哪跳哪，比拖滑块稳（手机上不容易误触）
+      el.pdBar.addEventListener('click', function (e) {
+        var s = dockInfo();
+        if (!s || !s.total) return;
+        var r = el.pdBar.getBoundingClientRect();
+        var p = (e.clientX - r.left) / Math.max(1, r.width);
+        p = p < 0 ? 0 : (p > 1 ? 1 : p);
+        dockSeek(Math.round(p * s.total));
+      });
+      if (el.pdNav) {
+        el.pdNav.addEventListener('click', function () {
+          jumpTo(el.pdNav.getAttribute('data-go') || 'panel');
+          setTimeout(syncDockNav, 420);
+        });
+      }
+      // 答题条的三个按钮直接转发给面板里那套，行为完全一致
+      if (el.pdPractice) el.pdPractice.addEventListener('click', function () {
+        setPractice(!G.book.practice);
+        el.swPractice.checked = G.book.practice;
+      });
+      if (el.pdHint) el.pdHint.addEventListener('click', function () { el.btnQuizHint.click(); });
+      if (el.pdAnswer) el.pdAnswer.addEventListener('click', function () { el.btnQuizReveal.click(); });
+      if (el.pdGoto) el.pdGoto.addEventListener('click', function () { el.btnQuizNext.click(); });
+      var navTick = false;
+      window.addEventListener('scroll', function () {
+        if (navTick) return;
+        navTick = true;
+        requestAnimationFrame(function () { navTick = false; syncDockNav(); });
+      }, { passive: true });
+    }
 
     /* ---------- 飞刀页 ---------- */
     if (el.bladeFilter) {
