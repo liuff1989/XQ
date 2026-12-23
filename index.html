@@ -759,9 +759,9 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
           <span class="chips">
             <span class="chip" data-depth="2">2 快</span>
             <span class="chip" data-depth="3">3</span>
-            <span class="chip on" data-depth="4">4 标准</span>
-            <span class="chip" data-depth="5">5 深入</span>
-            <span class="chip" data-depth="6">6 很慢</span>
+            <span class="chip" data-depth="4">4</span>
+            <span class="chip" data-depth="5">5</span>
+            <span class="chip on" data-depth="6">6 标准</span>
           </span>
         </div>
         <div class="ctl-row" style="gap:18px">
@@ -1067,13 +1067,13 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
     /* ---------------- 位置价值表（红方视角；行 0 = 黑方底线，行 9 = 红方底线） ---------------- */
     function z() { return [0, 0, 0, 0, 0, 0, 0, 0, 0]; }
     var PST_RAW = {};
-    // 兵 / 卒：越靠前越有价值，过河后大幅加分
+    // 兵 / 卒：过河后大幅加分；底兵（老兵）几乎无威慑力，分要压低
     PST_RAW[P] = [
-      [56, 60, 64, 68, 70, 68, 64, 60, 56],
-      [62, 66, 70, 74, 76, 74, 70, 66, 62],
-      [66, 70, 74, 78, 80, 78, 74, 70, 66],
-      [64, 68, 72, 76, 78, 76, 72, 68, 64],
-      [50, 56, 62, 68, 70, 68, 62, 56, 50],
+      [4, 4, 6, 6, 8, 6, 6, 4, 4],
+      [10, 12, 14, 16, 18, 16, 14, 12, 10],
+      [42, 46, 52, 58, 62, 58, 52, 46, 42],
+      [50, 56, 62, 68, 72, 68, 62, 56, 50],
+      [46, 52, 58, 64, 68, 64, 58, 52, 46],
       [8, 8, 10, 12, 14, 12, 10, 8, 8],
       z(), z(), z(), z()
     ];
@@ -1182,28 +1182,35 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
       this.side = (side === BLACK || side === -1) ? BLACK : RED;
       this.kR = -1; this.kB = -1;
       this.hash = 0;
+      this.evalR = 0;        // 增量维护的红方视角评估分
       this.counts = {};      // 重复局面计数
       this.stack = [];
       this.recompute();
     }
     Pos.prototype.recompute = function () {
-      var b = this.board, h = 0, i, pc;
+      var b = this.board, h = 0, s = 0, i, pc;
       this.kR = -1; this.kB = -1;
       for (i = 0; i < 90; i++) {
         pc = b[i]; if (!pc) continue;
         h = (h ^ Z[pidx(pc)][i]) >>> 0;
+        s += contrib(pc, i);
         if (pc === K) this.kR = i; else if (pc === -K) this.kB = i;
       }
       if (this.side === BLACK) h = (h ^ Z_SIDE) >>> 0;
       this.hash = h >>> 0;
+      this.evalR = s;
     };
     Pos.prototype.doMove = function (move) {
       var from = move >>> 8, to = move & 255, b = this.board;
       var pc = b[from], cap = b[to];
-      this.stack.push(move, cap, this.hash);
+      this.stack.push(move, cap, this.hash, this.evalR);
       b[to] = pc; b[from] = 0;
       var h = (this.hash ^ Z[pidx(pc)][from] ^ Z[pidx(pc)][to] ^ (cap ? Z[pidx(cap)][to] : 0) ^ Z_SIDE) >>> 0;
       this.hash = h;
+      // 增量评估：移走原位置、落子新位置、吃掉目标子
+      var ev = this.evalR + contrib(pc, to) - contrib(pc, from);
+      if (cap) ev -= contrib(cap, to);
+      this.evalR = ev;
       var t = pc > 0 ? pc : -pc;
       if (t === K) { if (pc > 0) this.kR = to; else this.kB = to; }
       if (cap) { var ct = cap > 0 ? cap : -cap; if (ct === K) { if (cap > 0) this.kR = -1; else this.kB = -1; } }
@@ -1212,6 +1219,7 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
       return cap;
     };
     Pos.prototype.undoMove = function () {
+      var oldEval = this.stack.pop();
       var oldHash = this.stack.pop();
       var cap = this.stack.pop();
       var move = this.stack.pop();
@@ -1223,8 +1231,23 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
       b[from] = pc; b[to] = cap;
       this.side = -this.side;
       this.hash = oldHash;
+      this.evalR = oldEval;
       if (pc === K) this.kR = from; else if (pc === -K) this.kB = from;
       if (cap) { if (cap === K) this.kR = to; else if (cap === -K) this.kB = to; }
+    };
+    // 空着：只交换行棋方（用于空着裁剪），棋盘不变，不入重复计数
+    Pos.prototype.nullMove = function () {
+      this.stack.push(0, 0, this.hash, this.evalR);
+      this.hash = (this.hash ^ Z_SIDE) >>> 0;
+      this.side = -this.side;
+    };
+    Pos.prototype.nullUndo = function () {
+      var oldEval = this.stack.pop();
+      var oldHash = this.stack.pop();
+      this.stack.pop(); this.stack.pop();
+      this.side = -this.side;
+      this.hash = oldHash;
+      this.evalR = oldEval;
     };
     Pos.prototype.kingPos = function (side) { return side === RED ? this.kR : this.kB; };
     // 深拷贝：棋盘必须复制，否则对副本走子会改到原局面
@@ -1402,13 +1425,28 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
     }
 
     // 过滤掉走后被将军 / 将帅照面的着法
+    // 未处于被将状态时，大部分着法不可能把自家将帅暴露出去（只有动「与将同线」的子、
+    // 动将帅本身、或把子落进/挪出将帅同线或马腿、炮线才会改变）→ 只对这些做完整攻击检测
     function filterLegal(pos, moves) {
       var b = pos.board, side = pos.side;
       var kp0 = side === RED ? pos.kR : pos.kB;
       var out = [];
+      if (kp0 < 0) return out;
+      var inChk = attacked(b, kp0, -side);
+      var kr = (kp0 / 9) | 0, kc = kp0 % 9;
       for (var i = 0; i < moves.length; i++) {
         var mv = moves[i], from = mv >>> 8, to = mv & 255;
-        var pc = b[from], cap = b[to];
+        var pc = b[from];
+        if (!inChk && pc !== K && pc !== -K) {
+          var fr = (from / 9) | 0, fc = from % 9;
+          if (fr !== kr && fc !== kc) {
+            var dfr = fr > kr ? fr - kr : kr - fr;
+            var dfc = fc > kc ? fc - kc : kc - fc;
+            var tr = (to / 9) | 0, tc = to % 9;
+            if (!(dfr === 1 && dfc === 1) && tr !== kr && tc !== kc) { out.push(mv); continue; }
+          }
+        }
+        var cap = b[to];
         b[to] = pc; b[from] = 0;
         var kp = (pc === K || pc === -K) ? to : kp0;
         var ok = kp >= 0 && !attacked(b, kp, -side);
@@ -1428,28 +1466,64 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
     }
 
     /* ---------------- 局面评估（红方视角，单位：100 = 一个兵） ---------------- */
+    // 单子在格位 i 的评估贡献（红正黑负）；仕/相各带 22/14 的气形分
+    // 另：缺仕缺相的惩罚等价于给每个仕/相加分 —— 开局双方对称抵消为 0
+    function contrib(pc, i) {
+      if (pc > 0) {
+        var v = VAL[pc] + PSTF[pc][i];
+        if (pc === A) v += 22; else if (pc === B) v += 14;
+        return v;
+      }
+      var t = -pc;
+      var mi = (9 - ((i / 9) | 0)) * 9 + (i % 9);   // 黑方镜像
+      var v2 = VAL[t] + PSTF[t][mi];
+      if (t === A) v2 += 22; else if (t === B) v2 += 14;
+      return -v2;
+    }
     function evalRed(b) {
       var s = 0;
       for (var i = 0; i < 90; i++) {
         var pc = b[i];
-        if (!pc) continue;
-        if (pc > 0) {
-          s += VAL[pc] + PSTF[pc][i];
-        } else {
-          var t = -pc;
-          var mi = (9 - ((i / 9) | 0)) * 9 + (i % 9);   // 黑方镜像
-          s -= VAL[t] + PSTF[t][mi];
-        }
+        if (pc) s += contrib(pc, i);
       }
       return s;
     }
-    Pos.prototype.evalRed = function () { return evalRed(this.board); };
-    Pos.prototype.evalRel = function () { return this.side === RED ? evalRed(this.board) : -evalRed(this.board); };
+    Pos.prototype.evalRed = function () { return this.evalR; };
+    Pos.prototype.evalRel = function () { return this.side === RED ? this.evalR : -this.evalR; };
 
     /* ---------------- 搜索 ---------------- */
     var _now = (typeof performance !== 'undefined' && performance.now) ? function () { return performance.now(); } : function () { return Date.now(); };
 
-    function scoreMove(b, mv, ply, ctx) {
+    /* ---------------- 置换表（工厂级共享，世代标记免清零） ----------------
+     * 单次分析只读自己这一代写入的条目；每次 analyze 递增世代即可，不必清空整表。 */
+    var TT_BITS = 18, TT_SIZE = 1 << TT_BITS, TT_MASK = TT_SIZE - 1;
+    var ttKey = new Int32Array(TT_SIZE);
+    var ttScore = new Int32Array(TT_SIZE);
+    var ttMove = new Int32Array(TT_SIZE);
+    var ttDepth = new Int8Array(TT_SIZE);
+    var ttFlag = new Int8Array(TT_SIZE);      // 0 精确 / 1 下界 / 2 上界
+    var ttGenTag = new Uint8Array(TT_SIZE);
+    var ttGen = 0;
+    function ttNewGen() {
+      ttGen++;
+      if (ttGen > 250) { ttGenTag.fill(0); ttGen = 1; }
+    }
+    // 杀棋分按 ply 归一化后再入表（否则不同深度看到的同一局面杀棋步数不同）
+    var MATE_BOUND = MATE - 1000;
+
+    // 空着裁剪前置条件：己方还有车/马/炮（残局只剩兵卒时禁用，避免 zugzwang 误判）
+    function hasStrong(b, side) {
+      for (var i = 0; i < 90; i++) {
+        var p = b[i];
+        if (!p || (p > 0 ? 1 : -1) !== side) continue;
+        var t = p > 0 ? p : -p;
+        if (t === R || t === N || t === C) return true;
+      }
+      return false;
+    }
+
+    function scoreMove(b, mv, ply, ctx, ttBest) {
+      if (ttBest && mv === ttBest) return 2000000;
       var from = mv >>> 8, to = mv & 255;
       var cap = b[to];
       if (cap) {
@@ -1460,9 +1534,9 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
       if (kk) { if (kk[0] === mv) return 900000; if (kk[1] === mv) return 890000; }
       return ctx.hist[from * 90 + to];
     }
-    function orderMoves(b, moves, ply, ctx) {
+    function orderMoves(b, moves, ply, ctx, ttBest) {
       var n = moves.length, sc = new Array(n);
-      for (var i = 0; i < n; i++) sc[i] = scoreMove(b, moves[i], ply, ctx);
+      for (var i = 0; i < n; i++) sc[i] = scoreMove(b, moves[i], ply, ctx, ttBest);
       // 简单插入排序（着法数少，比 sort 快且稳定）
       for (var j = 1; j < n; j++) {
         var m = moves[j], s = sc[j], k = j - 1;
@@ -1485,7 +1559,7 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
         if (stand >= beta) return stand;
         if (stand > alpha) alpha = stand;
       }
-      orderMoves(pos.board, moves, ply, ctx);
+      orderMoves(pos.board, moves, ply, ctx, 0);
       var best = chk ? -INF : alpha;
       for (var i = 0; i < moves.length; i++) {
         pos.doMove(moves[i]);
@@ -1502,21 +1576,57 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
     function negamax(pos, depth, alpha, beta, ply, ctx) {
       ctx.nodes++;
       if (ctx.stop) return alpha;
-      if ((ctx.nodes & 511) === 0 && _now() > ctx.deadline) { ctx.stop = true; return alpha; }
+      if ((ctx.nodes & 1023) === 0 && _now() > ctx.deadline) { ctx.stop = true; return alpha; }
       if (pos.counts[pos.hash] > 1) return 0;      // 搜索路径上重复 → 判和
       if (depth <= 0) return quiesce(pos, alpha, beta, ply, ctx);
+
+      var alpha0 = alpha, beta0 = beta;
+      var h = pos.hash, ti = (h ^ (h >>> 15)) & TT_MASK;
+      var ttBest = 0;
+      if (ttGenTag[ti] === ctx.gen && ttKey[ti] === h) {
+        ttBest = ttMove[ti];
+        if (ttDepth[ti] >= depth) {
+          var ts = ttScore[ti];
+          if (ts > MATE_BOUND) ts -= ply; else if (ts < -MATE_BOUND) ts += ply;
+          var tf = ttFlag[ti];
+          if (tf === 0) return ts;
+          if (tf === 1 && ts >= beta) return ts;
+          if (tf === 2 && ts <= alpha) return ts;
+        }
+      }
+
+      // 空着裁剪：深层、还有大子时“白让一手”，若对手仍招架不住则直接剪掉
+      if (depth >= 4 && beta < MATE_BOUND && hasStrong(pos.board, pos.side) && !inCheck(pos)) {
+        pos.nullMove();
+        var ns = -negamax(pos, depth - 3, -beta, -beta + 1, ply + 1, ctx);
+        pos.nullUndo();
+        if (ctx.stop) return alpha;
+        if (ns >= beta) return ns;
+      }
+
       var moves = genLegal(pos, false);
       if (moves.length === 0) return -MATE + ply;          // 将死或困毙均判负
-      orderMoves(pos.board, moves, ply, ctx);
-      var best = -INF;
+      orderMoves(pos.board, moves, ply, ctx, ttBest);
+      var best = -INF, bestMove = 0;
       for (var i = 0; i < moves.length; i++) {
         var mv = moves[i];
         var isCap = pos.board[mv & 255] !== 0;
         pos.doMove(mv);
-        var sc = -negamax(pos, depth - 1, -beta, -alpha, ply + 1, ctx);
+        var sc;
+        if (i === 0) {
+          sc = -negamax(pos, depth - 1, -beta, -alpha, ply + 1, ctx);
+        } else if (depth >= 3 && i >= 4 && !isCap && !inCheck(pos)) {
+          // 迟着法削减：先少搜 1 层（零窗），若其实很强再补回完整深度
+          sc = -negamax(pos, depth - 2, -alpha - 1, -alpha, ply + 1, ctx);
+          if (!ctx.stop && sc > alpha) sc = -negamax(pos, depth - 1, -beta, -alpha, ply + 1, ctx);
+        } else {
+          // PVS：零窗试探，超出 alpha 再全窗重搜
+          sc = -negamax(pos, depth - 1, -alpha - 1, -alpha, ply + 1, ctx);
+          if (!ctx.stop && sc > alpha && sc < beta) sc = -negamax(pos, depth - 1, -beta, -alpha, ply + 1, ctx);
+        }
         pos.undoMove();
         if (ctx.stop) return best > -INF ? best : alpha;
-        if (sc > best) best = sc;
+        if (sc > best) { best = sc; bestMove = mv; }
         if (sc > alpha) alpha = sc;
         if (alpha >= beta) {
           if (!isCap) {
@@ -1527,24 +1637,31 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
           break;
         }
       }
+      if (!ctx.stop) {
+        var flag = best <= alpha0 ? 2 : (best >= beta0 ? 1 : 0);
+        var st = best;
+        if (st > MATE_BOUND) st += ply; else if (st < -MATE_BOUND) st -= ply;
+        ttKey[ti] = h; ttScore[ti] = st; ttMove[ti] = bestMove;
+        ttDepth[ti] = depth; ttFlag[ti] = flag; ttGenTag[ti] = ctx.gen;
+      }
       return best;
     }
 
     /**
-     * 创建增量分析器：逐个着法做固定深度全窗口搜索，得到每个着法的精确分值
-     * opts: { depth: 搜索深度(层), timeLimit: 毫秒上限 }
+     * 分析器：迭代加深，逐层把「该局面下所有合法着法」的精确分值算出来。
+     *  - 每层对每个根着法做全窗口搜索；一层完成后按该层得分给下一层排序
+     *  - 到达 opts.depth 或时间用尽即停；某层搜到一半超时 → 丢弃半层，保留上一层的完整结果
+     * opts: { depth: 最大搜索深度(层), timeLimit: 毫秒上限 }
      */
     function createAnalyzer(pos, opts) {
       opts = opts || {};
-      var depth = Math.max(1, opts.depth || 3);
+      var maxDepth = Math.max(1, opts.depth || 3);
       var timeLimit = opts.timeLimit || 8000;
       var legal = genLegal(pos, false);
-      var ctx = { nodes: 0, killers: [], hist: new Int32Array(90 * 90), stop: false, deadline: _now() + timeLimit };
+      ttNewGen();
+      var ctx = { nodes: 0, killers: [], hist: new Int32Array(90 * 90), stop: false, deadline: _now() + timeLimit, gen: ttGen };
       var board0 = pos.board;
       var side0 = pos.side;
-
-      // 初始按“先吃子”排序，便于早出结果
-      orderMoves(board0, legal, 0, ctx);
 
       // 预处理：为每个着法生成中文记谱（需要在走子前的局面上计算）
       var info = [];
@@ -1558,30 +1675,61 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
         });
       }
 
-      var results = [];
-      var idx = 0;
-      var maxScore = -INF, minScore = INF;
-
       // 搜索期间把 counts 清空（只在搜索路径上做重复检测）
       var savedCounts = pos.counts;
       pos.counts = {};
       pos.counts[pos.hash] = 1;
 
+      var results = [];       // 已完成层的完整结果
+      var partial = [];       // 正在搜的这层的部分结果
+      var prevScore = {};     // move → 上一层分值，用来给下一层排序
+      var order = null;       // 当前层的搜索顺序
+      var curDepth = 0, idx = 0;
+      var finished = false, stoppedFlag = false, depthReached = 0;
+      var maxScore = -INF, minScore = INF;
+
+      function beginDepth(d) {
+        curDepth = d; idx = 0; partial = [];
+        order = info.slice();
+        if (d === 1) {
+          // 第一层：吃子优先，早点给出像样的候选
+          order.sort(function (a, b) {
+            return scoreMove(board0, b.move, 0, ctx, 0) - scoreMove(board0, a.move, 0, ctx, 0);
+          });
+        } else {
+          // 后续层：按上一层的得分从高到低搜（好的先搜 → 剪枝多）
+          order.sort(function (a, b) { return (prevScore[b.move] || -INF) - (prevScore[a.move] || -INF); });
+        }
+      }
+      function commitDepth() {
+        results = partial.slice();
+        maxScore = -INF; minScore = INF;
+        for (var k = 0; k < results.length; k++) {
+          prevScore[results[k].move] = results[k].score;
+          if (results[k].score > maxScore) maxScore = results[k].score;
+          if (results[k].score < minScore) minScore = results[k].score;
+        }
+        depthReached = curDepth;
+      }
       function finish() {
-        pos.counts = savedCounts;
+        if (pos.counts !== savedCounts) pos.counts = savedCounts;
+        finished = true;
       }
 
       return {
         side: side0,
-        depth: depth,
+        depth: maxDepth,
+        get depthReached() { return depthReached; },
         total: info.length,
         get results() { return results; },
-        get done() { return idx >= info.length || ctx.stop; },
-        get stopped() { return ctx.stop; },
+        get done() { return finished; },
+        get stopped() { return stoppedFlag; },
         get nodes() { return ctx.nodes; },
         snapshot: function () {
-          var arr = results.slice().sort(function (a, b) { return b.score - a.score; });
-          for (var i = 0; i < arr.length; i++) { arr[i].rank = i + 1; arr[i].best = (i === 0); }
+          // 至少完成一层就用那一层的完整结果；一层都没搜完才退回部分结果
+          var src = results.length ? results : partial;
+          var arr = src.slice().sort(function (a, b) { return b.score - a.score; });
+          for (var k = 0; k < arr.length; k++) { arr[k].rank = k + 1; arr[k].best = (k === 0); }
           return arr;
         },
         best: function () {
@@ -1589,22 +1737,44 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
           return s.length ? s[0] : null;
         },
         next: function () {
-          if (idx >= info.length || ctx.stop) { finish(); return false; }
-          var it = info[idx++];
+          if (finished) return false;
+          if (ctx.stop || _now() > ctx.deadline) {
+            ctx.stop = true; stoppedFlag = true; finish(); return false;
+          }
+          if (curDepth === 0) {
+            beginDepth(1);
+            if (!order.length) { finish(); return false; }
+          }
+
+          var it = order[idx];
           pos.doMove(it.move);
-          var sc = -negamax(pos, depth - 1, -INF, INF, 1, ctx);
+          var sc = -negamax(pos, curDepth - 1, -INF, INF, 1, ctx);
           pos.undoMove();
-          var o = {
-            move: it.move, from: it.from, to: it.to, cap: it.cap, san: it.san,
-            score: sc, rank: 0, best: false
-          };
-          results.push(o);
-          if (sc > maxScore) maxScore = sc;
-          if (sc < minScore) minScore = sc;
-          if (this.done) finish();
+
+          if (ctx.stop) {
+            // 本层没搜完 → 丢弃这半层，保留上一层的完整结果
+            stoppedFlag = true; finish(); return false;
+          }
+
+          partial.push({ move: it.move, from: it.from, to: it.to, cap: it.cap, san: it.san, score: sc, rank: 0, best: false });
+          idx++;
+
+          if (idx >= order.length) {
+            commitDepth();
+            if (curDepth >= maxDepth) { finish(); return false; }
+            beginDepth(curDepth + 1);
+          }
           return true;
         },
-        range: function () { return { max: maxScore, min: minScore }; },
+        range: function () {
+          if (results.length) return { max: maxScore, min: minScore };
+          var mx = -INF, mn = INF;
+          for (var k = 0; k < partial.length; k++) {
+            if (partial[k].score > mx) mx = partial[k].score;
+            if (partial[k].score < mn) mn = partial[k].score;
+          }
+          return { max: mx, min: mn };
+        },
         dispose: finish
       };
     }
@@ -1809,6 +1979,115 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
 
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
+/* ============================================================
+ *  中国象棋 · 开局库（主流定式，前 4~8 回合）
+ *  用法：XiangqiOpeningFactory(core).moveFor(pos) → 着法编码（不在库中返回 0）
+ *  做法：每行是一条中文纵线记谱谱线（红黑交替，自初始局面起）；
+ *       构建时把每条线逐步复盘成「局面 FEN → 下一步候选着法」的查表。
+ *       同一局面多条线给出不同下一步时，都收进候选，随机选一个，增加变化。
+ *  约定：库里的着法只是「不亏的合理选择」，走出库后完全交给搜索。
+ * ============================================================ */
+(function (global) {
+  'use strict';
+
+  function XiangqiOpeningFactory(core) {
+    // 每条：中文纵线记谱，红黑交替
+    var LINES = [
+      // ---- 中炮 对 屏风马 ----
+      '炮二平五 马8进7 马二进三 车9平8 车一平二 马2进3 兵七进一 卒7进1 车二进六 炮8平9 车二平三 炮9退1',
+      '炮二平五 马8进7 马二进三 车9平8 车一平二 马2进3 兵七进一 卒7进1 马八进七 象3进5 炮八平九 炮2进4',
+      '炮二平五 马8进7 马二进三 车9平8 车一平二 马2进3 兵七进一 卒7进1 马八进七 炮8进4 炮八平九 炮2进4',
+      '炮二平五 马8进7 马二进三 车9平8 车一平二 马2进3 兵三进一 卒3进1 马八进九 卒1进1 炮八平七 马3进2',
+      '炮二平五 马8进7 马二进三 车9平8 车一平二 马2进3 兵三进一 卒3进1 马八进七 炮8进4',
+      '炮二平五 马8进7 马二进三 车9平8 车一平二 马2进3 兵七进一 卒7进1 车二进六 炮8平9 车二平三 炮9退1 兵五进一 士4进5 兵五进一 卒5进1',
+      // ---- 中炮 对 顺炮 ----
+      '炮二平五 炮8平5 马二进三 马8进7 车一平二 车9进1 兵三进一 车9平4 车二进六 马2进3',
+      '炮二平五 炮8平5 马二进三 马8进7 车一进一 车9平8 车一平六 车8进6 车六进七 马2进1',
+      // ---- 中炮 对 列手炮 ----
+      '炮二平五 炮2平5 马二进三 马2进3 车一平二 车1平2 马八进七 卒7进1',
+      // ---- 中炮 对 反宫马 ----
+      '炮二平五 马2进3 马二进三 炮8平6 车一平二 马8进7 兵七进一 卒7进1',
+      // ---- 仙人指路 ----
+      '兵七进一 卒7进1 马二进三 马8进7 车一平二 车9平8 马八进七 马2进3',
+      '兵七进一 炮2平3 炮二平五 马8进7 马二进三 卒7进1 车一平二 车9平8',
+      // ---- 飞相局 ----
+      '相三进五 卒7进1 马二进三 马8进7 车一平二 车9平8 兵七进一 炮8平9',
+      '相三进五 炮8平5 马二进三 马8进7 车一平二 车9平8 兵七进一 卒7进1',
+      // ---- 起马局 ----
+      '马二进三 卒7进1 兵七进一 马8进7 马八进七 马2进3 相三进五 象3进5',
+      // ---- 过宫炮 / 仕角炮 ----
+      '炮二平六 马8进7 马二进三 车9平8 车一平二 卒7进1 兵七进一 马2进3',
+      '炮二平四 马8进7 马二进三 车9平8 车一平二 卒7进1 兵七进一 马2进3'
+    ];
+
+    // 纵线号镜像：1↔9, 2↔8, 3↔7, 4↔6, 5 不变
+    // 注意「进/退」后面的数字：马/相/仕是目标纵线（要镜像）；车/炮/兵/帅是步数（不能动）
+    function mirrorSan(s) {
+      var c = core.canonSan(s);
+      return c.replace(/^([前后中]?)([车马炮相仕帅兵])([1-9]?)([进退平])([1-9])$/, function (_, pre, piece, file, act, num) {
+        function d(x) { return String(10 - (+x)); }
+        var out = pre + piece + (file ? d(file) : '') + act;
+        if (act === '平') out += d(num);
+        else if ('马相仕'.indexOf(piece) >= 0) out += d(num);
+        else out += num;
+        return out;
+      });
+    }
+
+    var map = null;   // FEN → [san, ...]
+
+    function build() {
+      map = {};
+      var all = [];
+      for (var i = 0; i < LINES.length; i++) {
+        all.push(LINES[i]);
+        var m = LINES[i].split(/\s+/).map(mirrorSan).join(' ');
+        if (m !== LINES[i]) all.push(m);       // 补上左右镜像的谱线
+      }
+      for (var k = 0; k < all.length; k++) {
+        var sans = all[k].split(/\s+/);
+        var pos = core.newGamePos();
+        for (var j = 0; j < sans.length; j++) {
+          var mv = core.parseChineseMove(pos, sans[j]);
+          if (mv == null) break;               // 记谱有误 → 该线到此为止（测试会报错）
+          var key = core.toFen(pos);
+          var arr = map[key] || (map[key] = []);
+          if (arr.indexOf(sans[j]) < 0) arr.push(sans[j]);
+          pos.doMove(mv);
+        }
+      }
+      return map;
+    }
+
+    function table() { return map || (map = build()); }
+
+    // 当前局面查库：返回 { move, san } 或 null
+    function moveFor(pos) {
+      var arr = table()[core.toFen(pos)];
+      if (!arr || !arr.length) return null;
+      // 随机挑一个候选（让开局有变化）
+      var start = (Math.random() * arr.length) | 0;
+      for (var k = 0; k < arr.length; k++) {
+        var san = arr[(start + k) % arr.length];
+        var mv = core.parseChineseMove(pos, san);
+        if (mv != null) return { move: mv, san: san };
+      }
+      return null;
+    }
+
+    return {
+      moveFor: moveFor,
+      lines: LINES,
+      mirrorSan: mirrorSan,
+      table: table
+    };
+  }
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = XiangqiOpeningFactory;
+  else global.XiangqiOpeningFactory = XiangqiOpeningFactory;
+
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
 /* Web Worker 内部脚本（浏览器里用 Blob 动态创建，Node 下可单独测试）
  * 职责：
  *   {type:'analyze'} → 分片执行逐着法分析，回传 progress / result
@@ -1827,11 +2106,11 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
     'var a=c.createAnalyzer(p,{depth:m.depth,timeLimit:m.timeLimit});',
     'self.__stop=false;var last=0;',
     '(function step(){',
-    'if(self.__stop){a.dispose();self.postMessage({type:"result",id:m.id,results:a.snapshot(),nodes:a.nodes,stopped:true});return;}',
+    'if(self.__stop){a.dispose();self.postMessage({type:"result",id:m.id,results:a.snapshot(),nodes:a.nodes,stopped:true,depth:a.depthReached});return;}',
     'var t0=Date.now();while(!a.done&&Date.now()-t0<20){a.next();}',
     'var now=Date.now();',
-    'if(now-last>50){last=now;self.postMessage({type:"progress",id:m.id,results:a.snapshot(),nodes:a.nodes,stopped:a.stopped});}',
-    'if(a.done){self.postMessage({type:"result",id:m.id,results:a.snapshot(),nodes:a.nodes,stopped:a.stopped});}',
+    'if(now-last>50){last=now;self.postMessage({type:"progress",id:m.id,results:a.snapshot(),nodes:a.nodes,stopped:a.stopped,depth:a.depthReached});}',
+    'if(a.done){self.postMessage({type:"result",id:m.id,results:a.snapshot(),nodes:a.nodes,stopped:a.stopped,depth:a.depthReached});}',
     'else{setTimeout(step,0);}',
     '})();',
     'return;}',
@@ -3955,6 +4234,7 @@ var XQ_REC_TPL = {
   var core = XiangqiCoreFactory();
   var book = XiangqiBookFactory(core);
   var library = XiangqiLibraryFactory();
+  var opening = XiangqiOpeningFactory(core);
   var bladeLib = XiangqiBladeFactory();
   var RED = core.RED, BLACK = core.BLACK;
 
@@ -3978,7 +4258,7 @@ var XQ_REC_TPL = {
     flipped: false,
     mode: 'ai',            // 'ai' | 'pvp'
     humanSide: RED,
-    depth: 4,
+    depth: 6,
     auto: true,
     heat: true,
     arrow: true,
@@ -4335,8 +4615,8 @@ var XQ_REC_TPL = {
       return;
     }
     if (!pendingJob || d.id !== pendingJob.id) return;
-    if (d.type === 'progress') pendingJob.onProgress(d.results, d.nodes);
-    else if (d.type === 'result') { var j = pendingJob; pendingJob = null; j.resolve({ results: d.results, nodes: d.nodes, stopped: d.stopped, ms: Date.now() - j.t0 }); }
+    if (d.type === 'progress') pendingJob.onProgress(d.results, d.nodes, d.depth);
+    else if (d.type === 'result') { var j = pendingJob; pendingJob = null; j.resolve({ results: d.results, nodes: d.nodes, stopped: d.stopped, ms: Date.now() - j.t0, depth: d.depth }); }
     else if (d.type === 'error') { var j2 = pendingJob; pendingJob = null; j2.resolve({ results: [], nodes: 0, error: d.message }); }
   }
 
@@ -4367,10 +4647,10 @@ var XQ_REC_TPL = {
         if (pendingJob) { var old = pendingJob; pendingJob = null; old.resolve({ results: old.partial || [], nodes: 0, ms: 0, stopped: true }); }
         var id = ++G.jobId;
         pendingJob = {
-          id: id, resolve: resolve, t0: Date.now(), partial: [], nodes: 0,
-          onProgress: function (rs, nd) {
-            if (pendingJob && pendingJob.id === id) { pendingJob.partial = rs; pendingJob.nodes = nd; }
-            if (onProgress) onProgress(rs, nd);
+          id: id, resolve: resolve, t0: Date.now(), partial: [], nodes: 0, depth: 0,
+          onProgress: function (rs, nd, dp) {
+            if (pendingJob && pendingJob.id === id) { pendingJob.partial = rs; pendingJob.nodes = nd; pendingJob.depth = dp || 0; }
+            if (onProgress) onProgress(rs, nd, dp);
           }
         };
         worker.postMessage({ type: 'analyze', id: id, fen: fen, depth: depth, timeLimit: timeLimit });
@@ -4381,13 +4661,13 @@ var XQ_REC_TPL = {
       var an = core.createAnalyzer(pos, { depth: depth, timeLimit: timeLimit });
       var t0 = Date.now(), lastRender = 0, stopped = false;
       activeStop = function () { stopped = true; };
-      function done(flag) { activeStop = null; resolve({ results: an.snapshot(), nodes: an.nodes, stopped: !!flag, ms: Date.now() - t0 }); }
+      function done(flag) { activeStop = null; resolve({ results: an.snapshot(), nodes: an.nodes, stopped: !!flag, ms: Date.now() - t0, depth: an.depthReached }); }
       function step() {
         if (stopped) { an.dispose(); done(true); return; }
         var t = Date.now();
         while (!an.done && Date.now() - t < 20) an.next();
         var now = Date.now();
-        if (now - lastRender > 50) { lastRender = now; if (onProgress) onProgress(an.snapshot(), an.nodes); }
+        if (now - lastRender > 50) { lastRender = now; if (onProgress) onProgress(an.snapshot(), an.nodes, an.depthReached); }
         if (an.done) done(false);
         else setTimeout(step, 0);
       }
@@ -4840,13 +5120,24 @@ var XQ_REC_TPL = {
     checkGameEnd();
     renderAll();
     if (G.result) return;
-    if (G.auto) await runAnalysis(true);
-    if (G.mode === 'ai' && !G.result && G.pos.side !== G.humanSide) await engineMove();
+    // 轮到 AI：先查开局库，命中就直接落子（不必等一轮分析）
+    var bm = (G.mode === 'ai' && !G.result && G.pos.side !== G.humanSide) ? opening.moveFor(G.pos) : null;
+    if (G.auto && !bm) await runAnalysis(true);
+    if (G.mode === 'ai' && !G.result && G.pos.side !== G.humanSide) await engineMove(bm);
     renderAll();
   }
 
-  async function engineMove() {
+  async function engineMove(bookMove) {
     if (G.result) return;
+    if (bookMove && bookMove.move) {
+      var bsan = core.moveToChinese(G.pos, bookMove.move);
+      applyMove(bookMove.move, bsan, null);
+      checkGameEnd();
+      renderAll();
+      if (G.auto && !G.result) await runAnalysis(true);
+      renderAll();
+      return;
+    }
     G.thinking = true; renderAll();
     await sleep(160);
     if (G.result) { G.thinking = false; return; }
@@ -4877,19 +5168,20 @@ var XQ_REC_TPL = {
     var side = pos.side;
     G.analyzing = true;
     if (!silent) { renderSuggest(); renderStatus(); }
-    var limit = (G.auto && G.depth <= 4) ? 6000 : 30000;
+    var limit = G.depth <= 4 ? 6000 : 30000;
     var r;
     try {
-      r = await analyzeAsync(pos, G.depth, limit, function (partial, nodes) {
+      r = await analyzeAsync(pos, G.depth, limit, function (partial, nodes, depthNow) {
         if (myJob !== analysisSeq) return;
-        G.analysis = { side: side, results: partial, nodes: nodes, ms: 0, depth: G.depth, stopped: false };
+        G.analysis = { side: side, results: partial, nodes: nodes, ms: 0, depth: depthNow || G.depth, stopped: false };
         renderEval(); renderCandidates(); renderSuggest(); draw();
       });
     } catch (e) { r = { results: [], nodes: 0, ms: 0 }; }
     if (myJob !== analysisSeq) return;          // 已被更新的任务取代
     G.analyzing = false;
-    if (r.stopped) { renderAll(); return; }
-    G.analysis = { side: side, results: r.results || [], nodes: r.nodes || 0, ms: r.ms || 0, depth: G.depth, stopped: !!r.stopped };
+    // 时间用尽但已搜完若干层：仍用这些完整结果（深度按实际到达的层数显示）
+    if (r.stopped && !(r.results && r.results.length)) { renderAll(); return; }
+    G.analysis = { side: side, results: r.results || [], nodes: r.nodes || 0, ms: r.ms || 0, depth: r.depth || G.depth, stopped: !!r.stopped };
     // 用深层评估回填最近一手的分值
     if (G.analysis.results.length && G.log.length) {
       var last = G.log[G.log.length - 1];
@@ -4957,7 +5249,7 @@ var XQ_REC_TPL = {
     G.analysis = null; G.result = null; G.quietPlies = 0; G.hashSeq = [G.pos.hash];
     G.flipped = (G.humanSide === BLACK);
     renderAll();
-    if (G.mode === 'ai' && G.pos.side !== G.humanSide) engineMove();
+    if (G.mode === 'ai' && G.pos.side !== G.humanSide) engineMove(opening.moveFor(G.pos));
     else if (G.auto) runAnalysis();
   }
 
