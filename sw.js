@@ -1,8 +1,8 @@
 /* 中国象棋 · 离线缓存（PWA）
- * build.mjs 在生成 dist/ 时会把 2ae5664b 换成当次 index.html 的指纹，
+ * build.mjs 在生成 dist/ 时会把 1e0135f3 换成当次 index.html 的指纹，
  * 内容一变版本号就变，旧缓存自动淘汰。
  */
-const VERSION = '2ae5664b';
+const VERSION = '1e0135f3';
 const CACHE = 'xiangqi-' + VERSION;
 
 const ASSETS = [

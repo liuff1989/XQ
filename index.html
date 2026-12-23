@@ -145,6 +145,9 @@ button.danger:hover:not(:disabled) { background: var(--red-soft); }
 .suggest .move { font-size: 19px; font-weight: 700; color: #8a6a12; letter-spacing: 1px; }
 .suggest .desc { font-size: 12px; color: #96794a; margin-top: 2px; }
 .suggest .score { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.suggest.sac { background: linear-gradient(135deg, #fff1e4, #ffe4d2); border-color: #f0c4a4; }
+.suggest.sac .move { color: #a6441a; }
+.suggest.sac .desc { color: #9a5b38; }
 .suggest.empty { background: #f6f7fa; border-color: var(--line); }
 .suggest.empty .move { color: var(--text-3); font-size: 14px; font-weight: 400; letter-spacing: 0; }
 
@@ -175,6 +178,8 @@ table.moves tbody tr.top1:hover { background: #fbf3e0; }
 .tag.good { background: var(--green-soft); color: var(--green); }
 .tag.inacc { background: #fff4e0; color: #a8752a; }
 .tag.bad { background: var(--red-soft); color: var(--red); }
+.tag.sac { background: #ffe1c9; color: #a6441a; margin-left: 4px; font-weight: 700; }
+tr.sac-row td { background: #fff9f3; }
 .play-btn { padding: 2px 8px; font-size: 12px; border-radius: 6px; color: var(--accent); }
 .cap-mark { color: var(--red); font-size: 11px; margin-left: 3px; }
 
@@ -768,6 +773,7 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
           <label class="switch"><input type="checkbox" id="swAuto" checked><span class="track"></span>每步自动分析</label>
           <label class="switch"><input type="checkbox" id="swHeat" checked><span class="track"></span>目标格评分热区</label>
           <label class="switch"><input type="checkbox" id="swArrow" checked><span class="track"></span>显示建议箭头</label>
+          <label class="switch"><input type="checkbox" id="swSac" checked><span class="track"></span>弃子攻杀偏好</label>
         </div>
       </div>
     </section>
@@ -1930,6 +1936,85 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
     var INIT_FEN = 'rheakaehr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RHEAKAEHR w';
     function newGamePos() { return fromFen(INIT_FEN); }
 
+    /* ---------------- 弃子攻杀判定 ---------------- */
+    // 统计进攻方对对方九宫（3×3）的格子控制数，用于区分「有攻势」与「瞎弃」
+    function palacePressure(pos, side) {
+      var kp = side === RED ? pos.kB : pos.kR;
+      if (kp < 0) return 0;
+      var kr = (kp / 9) | 0, kc = kp % 9;
+      var r0 = Math.max(0, kr - 1), r1 = Math.min(9, kr + 1);
+      var c0 = Math.max(3, kc - 1), c1 = Math.min(5, kc + 1);
+      var n = 0;
+      for (var r = r0; r <= r1; r++) for (var c = c0; c <= c1; c++) {
+        if (attacked(pos.board, r * 9 + c, side)) n++;
+      }
+      return n;
+    }
+
+    /**
+     * 判断一个候选着法是否属于「有攻势的弃子攻杀」。
+     * 三个条件缺一不可：
+     *   1) 主动送出子力（落子后可被对方吃掉，且送出价值明显高于吃到）
+     *   2) 有明确攻势（将军，或新增对方九宫控制点）
+     *   3) 引擎已看到补偿（相对最佳着法亏损在阈值内，不是白送）
+     * item 需含 {move, from, to, score}；bestScore 为该局面最高分。
+     * 返回 null 或 { give, giveCheck, pressure, loss, reason, flair }。
+     */
+    // 对方任一应手后，我方能否继续将军或吃回至少一半子力（「弃子须要得先」）
+    function hasForcingReply(pos, give) {
+      var ms = genLegal(pos, false);
+      for (var i = 0; i < ms.length; i++) {
+        var mv = ms[i], cap = pos.board[mv & 255];
+        var cv = cap ? VAL[cap > 0 ? cap : -cap] : 0;
+        if (cv >= give * 0.5) return true;
+        var a = pos.clone(); a.doMove(mv);
+        // 将军还不够：得把对方逼到窄路（应手 ≤ 6）才算真杀势，避免无意义连将送子
+        if (inCheck(a, -pos.side) && genLegal(a, false).length <= 6) return true;
+      }
+      return false;
+    }
+
+    function sacAttack(pos, item, bestScore, opt) {
+      var from = item.from, to = item.to;
+      var pc = pos.board[from], cap = pos.board[to];
+      if (!pc || (pc > 0 ? RED : BLACK) !== pos.side) return null;
+      var myVal = VAL[pc > 0 ? pc : -pc];
+      var capVal = cap ? VAL[cap > 0 ? cap : -cap] : 0;
+      var give = myVal - capVal;
+      if (give < 120) return null;                       // 等价兑子 / 小便宜不算弃子
+      var before = palacePressure(pos, pos.side);
+      var after = pos.clone();
+      after.doMove(item.move);
+      if (!attacked(after.board, to, -pos.side)) return null;   // 落子不被吃 → 不是弃子
+      var giveCheck = inCheck(after, -pos.side);
+      var dp = palacePressure(after, pos.side) - before;
+      if (!giveCheck && dp < 1) return null;             // 无攻势 → 瞎弃
+      var loss = bestScore - item.score;
+      var tol = Math.min(130, 40 + give * 0.55) + (giveCheck ? 25 : 0);
+      var verified = false;
+      if (loss > tol) {
+        // 浅层搜索看不到古谱弃子的后续杀势时，用「连续先手」做战术验证：
+        // 对方每一种应手后我方都能继续将军或吃回子力，才认作有补偿
+        if (!opt || !opt.deep || loss > 400) return null;
+        var replies = genLegal(after, false);
+        if (!replies.length) return null;
+        verified = true;
+        for (var r = 0; r < replies.length; r++) {
+          var a2 = after.clone(); a2.doMove(replies[r]);
+          if (!hasForcingReply(a2, give)) { verified = false; break; }
+        }
+        if (!verified) return null;
+      }
+      var reason = verified
+        ? (giveCheck ? '弃子连将' : '弃子得先')
+        : (giveCheck ? '弃子将军' : '弃子抢攻');
+      return {
+        give: give, giveCheck: giveCheck, pressure: dp, loss: loss, verified: verified,
+        reason: reason,
+        flair: give / 100 + (giveCheck ? 2.0 : 0) + dp * 0.4 - loss / 100 + (verified ? 1.0 : 0)
+      };
+    }
+
     /* ---------------- 分值格式化 ---------------- */
     // sc 为「相对于行棋方」的分数
     function formatScore(sc) {
@@ -1970,7 +2055,8 @@ table.log .masked { color: #c3cad6; letter-spacing: 2px; }
       createAnalyzer: createAnalyzer,
       formatScore: formatScore,
       scoreText: scoreText,
-      attacked: attacked
+      attacked: attacked,
+      sacAttack: sacAttack
     };
   }
 
@@ -3675,19 +3761,24 @@ var XQ_REC_TPL = {
 /* ============================================================
  *  中国象棋 · 截图识局（XiangqiRecognizeFactory）
  *  ------------------------------------------------------------
- *  把「天天象棋」手机版对局截图直接变成棋盘局面，免去手工摆子。
+ *  把「天天象棋」手机版对局截图变成棋盘局面，免去手工摆子。
+ *
+ *  设计要点（v2 · 自适应）：
+ *    - 一切颜色/亮度判据都相对「本图统计基线」计算，不写死 RGB 数值：
+ *      护眼模式、自动亮度、暖色屏、不同手机白平衡都能稳定工作。
+ *    - 棋盘上下边界、棋子圆盘、横纵坐标全部由图像本身拟合：
+ *      不假设截图宽度、上下留白或是否裁过边。
+ *    - 网格用 X/Y 双向最小二乘拟合（而非只用列 + 经验留白推 Y0）。
+ *    - 多个定位候选逐个识别，用「棋理校验 + 低置信数」择优。
  *
  *  流程：
- *    1) 统一缩放到基准宽度；棋盘底色是浅灰、四周是深木纹 UI，
- *       逐行统计「灰亮」占比就能量出棋盘上下边界。
- *    2) 棋子圆盘是木色（比格子亮），木色掩膜 → 闭运算填掉字造成的洞
- *       → 连通域求中心；再对这些中心做最小二乘，拟合出 9 列网格。
- *       （不靠格线投影推算：截图有透视/压缩噪声，误差会沿列累积）
- *    3) 每个交叉点取 32×32 圆形区域，双通道特征：
- *         通道一  亮度   —— 认字形
- *         通道二  偏红度 —— 分红黑（红字 R-G≈80，黑字≈6）
- *       与 14 类字模做归一化互相关，取最高分。
- *    4) 棋理校验（每方子数上限、将帅是否在九宫）+ 视角翻转纠正。
+ *    1) 统一尺度，统计全图亮度分位，取亮区基准 Lref。
+ *    2) 多个亮度阈值下找棋盘纵向亮段 → 候选上下边界。
+ *    3) 相对 Lref 的木色掩膜 → 闭运算 → 连通域求圆盘中心。
+ *    4) 圆盘中心做 X/Y 双向最小二乘拟合，得到 X0/DX/Y0/DY。
+ *    5) 每个交叉点取 32×32 圆形亮度特征与字模做 NCC；
+ *       红黑用「笔画相对木色底的 R-G 偏移」单独判。
+ *    6) 棋理校验 + 视角翻转纠正，多候选中取最优。
  *
  *  字模只对「天天象棋手机版默认皮肤」有效。换皮肤/改版后，
  *  用 train(截图, 该截图的正确棋局) 生成新字模即可（见 tools/gen-template.mjs）。
@@ -3698,7 +3789,7 @@ var XQ_REC_TPL = {
   var NS = 32, NT = NS * NS;      // 字模 32×32
   var R_HALF = 0.328;             // 采样半径 / 格距
   var R_OCC = 0.371;              // 有子判定半径 / 格距
-  var BASE_W = 1320;              // 基准宽度：三张参考截图都是 1320 宽、格距 140
+  var BASE_W = 1320;              // 统一尺度，便于圆盘降采样尺寸稳定
   var LOW_CONF = 0.72;            // 低于此分标黄，提示人工核对
 
   // 每方子数上限（识别结果超过就一定错了）
@@ -3756,7 +3847,16 @@ var XQ_REC_TPL = {
     return list;
   }
 
-  /* ---------------- 图像 → 像素 ---------------- */
+  /* ---------------- 图像 → 像素 + 亮度基线 ---------------- */
+  function quantile(hist, total, q) {
+    var want = total * q, acc = 0;
+    for (var i = 0; i < 256; i++) {
+      acc += hist[i];
+      if (acc >= want) return i;
+    }
+    return 255;
+  }
+
   function pixels(img) {
     var w = img.naturalWidth || img.width || 0;
     var h = img.naturalHeight || img.height || 0;
@@ -3770,47 +3870,108 @@ var XQ_REC_TPL = {
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = 'high';
     g.drawImage(img, 0, 0, W, H);
-    return { d: g.getImageData(0, 0, W, H).data, W: W, H: H };
+    var d = g.getImageData(0, 0, W, H).data;
+    // 全图亮度直方图（隔 4 像素抽样），求亮区/暗区基准
+    var hist = new Uint32Array(256), n = 0;
+    for (var y = 0; y < H; y += 4) {
+      for (var x = 0; x < W; x += 4) {
+        var k = (y * W + x) * 4;
+        var lum = (0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2]) | 0;
+        hist[lum]++; n++;
+      }
+    }
+    var Lref = quantile(hist, n, 0.90);
+    // 棋盘亮区像素的 G-B 分布：中性灰底在低分位、木色圆盘在高分位，
+    // 自动取两者之间的分界，护眼 / 色温偏暖偏冷都不影响
+    var gb = [];
+    for (var y2 = 0; y2 < H; y2 += 8) {
+      for (var x2 = 0; x2 < W; x2 += 8) {
+        var k2 = (y2 * W + x2) * 4;
+        var R2 = d[k2], G2 = d[k2 + 1], B2 = d[k2 + 2];
+        if (0.299 * R2 + 0.587 * G2 + 0.114 * B2 < Lref * 0.72) continue;
+        gb.push(G2 - B2);
+      }
+    }
+    gb.sort(function (p, q) { return p - q; });
+    var gbMid = gb.length ? gb[Math.floor(gb.length * 0.50)] : 2;
+    var gbHi = gb.length ? gb[Math.floor(gb.length * 0.92)] : 40;
+    var gbThr = Math.max(8, gbMid + (gbHi - gbMid) * 0.36);
+    return {
+      d: d, W: W, H: H,
+      Lref: Lref,                          // 棋盘浅灰底 / 木色棋子的亮度水平
+      Llow: quantile(hist, n, 0.12),       // 深色 UI 的亮度水平
+      gbThr: gbThr
+    };
   }
 
-  /* ---------------- 1. 棋盘上下边界 ---------------- */
-  // 棋盘区域整体是亮的（浅灰格子 160~200，木色棋子 205），上下都是深色 UI（亮度 60~80）。
-  // 用逐行平均亮度而不是「灰亮像素占比」：底部一排子并排时圆盘几乎铺满整行，
-  // 灰亮占比会掉到 5% 以下，把棋盘从中间劈开。
-  function boardBox(px) {
+  /* ---------------- 1. 棋盘上下边界（多阈值候选） ---------------- */
+  // 棋盘区域整体比四周 UI 亮；阈值按本图亮区基准 Lref 取比例，
+  // 不用固定亮度 150 —— 护眼/调暗/调亮的截图都能找到。
+  function boardCandidates(px) {
     var W = px.W, H = px.H, d = px.d;
     var x0 = Math.round(W * 0.06), x1 = Math.round(W * 0.94);
     var step = Math.max(2, Math.round((x1 - x0) / 200));
-    var runs = [], start = -1, lastOn = -1;
-    var gapTol = Math.max(20, Math.round(H * 0.05));
-    for (var y = 0; y < H; y += 2) {
-      var s = 0, n = 0;
-      for (var x = x0; x < x1; x += step) {
+    var gapTol = Math.max(18, Math.round(H * 0.05));
+    var rowLum = new Float32Array(H), y, x;
+    for (y = 0; y < H; y++) {
+      var s = 0, nn = 0;
+      for (x = x0; x < x1; x += step) {
         var k = (y * W + x) * 4;
         s += 0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2];
-        n++;
+        nn++;
       }
-      if (n && s / n > 150) {
-        if (start < 0) start = y;
-        lastOn = y;
-      } else if (start >= 0 && y - lastOn > gapTol) {
-        runs.push([start, lastOn]); start = -1;
+      rowLum[y] = nn ? s / nn : 0;
+    }
+    var factors = [0.68, 0.75, 0.82], out = [], seen = {};
+    for (var f = 0; f < factors.length; f++) {
+      var thr = Math.max(45, px.Lref * factors[f]);
+      var runs = [], start = -1, lastOn = -1;
+      for (y = 0; y < H; y += 2) {
+        if (rowLum[y] > thr) {
+          if (start < 0) start = y;
+          lastOn = y;
+        } else if (start >= 0 && y - lastOn > gapTol) {
+          runs.push([start, lastOn]); start = -1;
+        }
       }
+      if (start >= 0) runs.push([start, lastOn]);
+      var best = null;
+      for (var i = 0; i < runs.length; i++) {
+        if (!best || runs[i][1] - runs[i][0] > best[1] - best[0]) best = runs[i];
+      }
+      if (!best || best[1] - best[0] < H * 0.22) continue;
+      // 把段端点微调到真实的亮/暗过渡处
+      var u = best[0], dd = best[1];
+      while (u > 0 && rowLum[u - 1] > thr) u--;
+      while (dd < H - 1 && rowLum[dd + 1] > thr) dd++;
+      var key = Math.round(u / 12) + ':' + Math.round(dd / 12);
+      if (!seen[key]) { seen[key] = 1; out.push({ U: u, D: dd, thr: thr }); }
     }
-    if (start >= 0) runs.push([start, lastOn]);
-    var best = null;
-    for (var i = 0; i < runs.length; i++) {
-      if (!best || runs[i][1] - runs[i][0] > best[1] - best[0]) best = runs[i];
-    }
-    if (!best || best[1] - best[0] < H * 0.25) return null;
-    return { U: best[0], D: best[1] };
+    // 兜底：如果整张图几乎全是棋盘，直接给全图
+    if (!out.length && px.Lref - px.Llow < 35) out.push({ U: 0, D: H - 1, thr: px.Lref * 0.6 });
+    // 长的（更接近完整棋盘）优先
+    out.sort(function (a, b) { return (b.D - b.U) - (a.D - a.U); });
+    return out;
   }
 
-  /* ---------------- 2. 棋子圆盘 → 列网格 ---------------- */
+  /* ---------------- 2. 相对木色判定 + 圆盘提取 ---------------- */
+  // 木色棋子相对灰底：更亮、且 R>G>B 带明显暖色差。
+  // 比例式色差（相对 R）而非绝对值：亮度变化或 R 通道饱和时依然成立。
+  function isWood(R, G, B, px) {
+    var lum = 0.299 * R + 0.587 * G + 0.114 * B;
+    if (lum < 0.72 * px.Lref) return false;
+    if (!(R >= G && G >= B)) return false;
+    // G-B 是「木色圆盘 vs 中性灰底（含暖色偏）」最稳的区分量，阈值由本图自适应
+    if (G - B < px.gbThr) return false;
+    if (R - B < px.gbThr + 8) return false;
+    if (R - G > 105) return false;
+    return true;
+  }
+
   function findDisks(px, box, guessDx) {
     var W = px.W, S = 4;
     var SW = Math.floor(W / S), SH = Math.floor(px.H / S);
-    var pad = (box.D - box.U) * 0.10 + guessDx * 0.6;
+    var pad = (box.D - box.U) * 0.12 + guessDx * 0.7;
     var top = Math.max(1, Math.floor((box.U - pad) / S));
     var bot = Math.min(SH - 2, Math.ceil((box.D + pad) / S));
     var m = new Uint8Array(SW * SH);
@@ -3818,8 +3979,7 @@ var XQ_REC_TPL = {
     for (y = top; y <= bot; y++) {
       for (x = 1; x < SW - 1; x++) {
         var k = ((y * S) * W + x * S) * 4;
-        var R = px.d[k], G = px.d[k + 1], B = px.d[k + 2];
-        if (R > 195 && R - B > 62 && G - B > 32 && R - G < 85) m[y * SW + x] = 1;
+        if (isWood(px.d[k], px.d[k + 1], px.d[k + 2], px)) m[y * SW + x] = 1;
       }
     }
     // 闭运算：膨胀 2 次填掉字造成的洞，再腐蚀 2 次还原大小
@@ -3843,10 +4003,9 @@ var XQ_REC_TPL = {
     for (var e1 = 0; e1 < 2; e1++) m = ero(m);
 
     var seen = new Uint8Array(SW * SH), stack = [], out = [];
-    // 圆盘直径 ≈ 0.86 格距，1/4 图上 ≈ 30px。给足余量以适配不同机型
     var dia = guessDx * 0.86 / S;
-    var lo = Math.max(8, Math.round(dia * 0.70));
-    var hi = Math.max(lo + 4, Math.round(dia * 1.50));
+    var lo = Math.max(7, Math.round(dia * 0.62));
+    var hi = Math.max(lo + 4, Math.round(dia * 1.55));
     for (var sy = top; sy <= bot; sy++) for (var sx = 1; sx < SW - 1; sx++) {
       var id0 = sy * SW + sx;
       if (!m[id0] || seen[id0]) continue;
@@ -3864,14 +4023,14 @@ var XQ_REC_TPL = {
       }
       var w = mxX - mnX + 1, h = mxY - mnY + 1;
       if (w < lo || w > hi || h < lo || h > hi) continue;
-      if (Math.abs(w - h) > Math.max(3, w * 0.22)) continue;
-      if (n < lo * lo * 0.5) continue;
-      out.push({ cx: sX / n * S, cy: sY / n * S });
+      if (Math.abs(w - h) > Math.max(3, w * 0.25)) continue;
+      if (n < lo * lo * 0.45) continue;
+      out.push({ cx: sX / n * S, cy: sY / n * S, w: w * S });
     }
     return out;
   }
 
-  // 一维聚类：间距小于 tol 的并成一列
+  // 一维聚类：间距小于 tol 的并成一列 / 一行
   function cluster(vals, tol) {
     var a = vals.slice().sort(function (p, q) { return p - q; });
     var g = [];
@@ -3886,73 +4045,163 @@ var XQ_REC_TPL = {
     });
   }
 
-  function fitColumns(centers, W, dx0) {
-    var ox = (W - 8 * dx0) / 2, dx = dx0, it, i;
-    for (it = 0; it < 5; it++) {
-      var si = 0, sc = 0, sii = 0, sic = 0, n = 0;
-      for (i = 0; i < centers.length; i++) {
-        var idx = Math.round((centers[i] - ox) / dx);
-        if (idx < 0 || idx > 8) continue;
-        si += idx; sc += centers[i]; sii += idx * idx; sic += idx * centers[i]; n++;
+  // 把一维中心点拟合到等距网格：v ≈ o + k*d（k 为整数）
+  // 多组初值：居中 / 从最小值起 / 末端倒推，避免截图裁剪导致初值偏离
+  function fitAxis(vals, size, d0, maxK) {
+    var guess = [
+      (size - maxK * d0) / 2,
+      vals[0],
+      vals[0] - d0,
+      vals[vals.length - 1] - maxK * d0
+    ];
+    var best = null;
+    for (var g = 0; g < guess.length; g++) {
+      var o = guess[g], d = d0;
+      for (var it = 0; it < 6; it++) {
+        var si = 0, sc = 0, sii = 0, sic = 0, n = 0;
+        for (var i = 0; i < vals.length; i++) {
+          var idx = Math.round((vals[i] - o) / d);
+          if (idx < 0 || idx > maxK) continue;
+          si += idx; sc += vals[i]; sii += idx * idx; sic += idx * vals[i]; n++;
+        }
+        if (n < 3) break;
+        var den = n * sii - si * si;
+        if (Math.abs(den) < 1e-6) break;
+        var nd = (n * sic - si * sc) / den;
+        if (!(nd > 0) || !isFinite(nd)) break;
+        d = nd;
+        o = (sc - nd * si) / n;
       }
-      if (n < 3) break;
-      var den = n * sii - si * si;
-      if (Math.abs(den) < 1e-6) break;
-      var ndx = (n * sic - si * sc) / den;
-      if (!(ndx > 0) || !isFinite(ndx)) break;
-      dx = ndx;
-      ox = (sc - ndx * si) / n;
+      var errs = [];
+      for (var j = 0; j < vals.length; j++) {
+        var k = Math.round((vals[j] - o) / d);
+        if (k < 0 || k > maxK) continue;
+        errs.push(Math.abs(vals[j] - (o + k * d)));
+      }
+      if (!errs.length) continue;
+      errs.sort(function (p, q) { return p - q; });
+      var res = errs[Math.floor(errs.length / 2)];
+      var sc2 = errs.length - res / d * 6;
+      if (!best || sc2 > best.score) best = { o: o, dx: d, res: res, n: errs.length, score: sc2 };
     }
-    var errs = [];
-    for (i = 0; i < centers.length; i++) {
-      var k = Math.round((centers[i] - ox) / dx);
-      if (k < 0 || k > 8) continue;
-      errs.push(Math.abs(centers[i] - (ox + k * dx)));
+    return best;
+  }
+
+  // X/Y 双向最小二乘拟合：从圆盘中心直接拟合四条网格参数
+  function fitGrid(disks, W, H, dx0) {
+    var cs = cluster(disks.map(function (d) { return d.cx; }), Math.max(7, dx0 * 0.17));
+    var diffs = [];
+    for (var i = 1; i < cs.length; i++) diffs.push(cs[i] - cs[i - 1]);
+    var cands = [dx0, dx0 * 0.92, dx0 * 1.08];
+    for (var j = 0; j < diffs.length; j++) {
+      if (diffs[j] > dx0 * 0.62 && diffs[j] < dx0 * 1.48) cands.push(diffs[j]);
     }
-    errs.sort(function (p, q) { return p - q; });
-    return { dx: dx, ox: ox, res: errs.length ? errs[Math.floor(errs.length / 2)] : Infinity, n: errs.length };
+    var avgW = disks.reduce(function (s, d) { return s + d.w; }, 0) / disks.length;
+    if (avgW / 0.86 > dx0 * 0.6) cands.push(avgW / 0.86);
+
+    var best = null;
+    for (var c = 0; c < cands.length; c++) {
+      var dx = cands[c];
+      if (!(dx > W * 0.045 && dx < W * 0.24)) continue;
+      var fx = fitAxis(cs, W, dx, 8);
+      if (!fx || fx.n < 3) continue;
+      var X0 = fx.o, dxF = fx.dx;
+      // 用拟合好的列坐标筛选圆盘，再聚类行中心（不依赖上下留白！）
+      var ys = [];
+      for (var d = 0; d < disks.length; d++) {
+        var k = Math.round((disks[d].cx - X0) / dxF);
+        if (k < 0 || k > 8 || Math.abs(disks[d].cx - (X0 + k * dxF)) > 0.38 * dxF) continue;
+        ys.push(disks[d].cy);
+      }
+      if (ys.length < 4) continue;
+      var rs = cluster(ys, dxF * 0.34);
+      if (rs.length < 3 || rs.length > 11) continue;
+      var fy = fitAxis(rs, H, dxF, 9);
+      if (!fy || fy.n < 3) continue;
+      var Y0 = fy.o, dyF = fy.dx;
+      // 精修：用 (X0,DX,Y0,DY) 重算所有内点，再各拟合一次
+      for (var it = 0; it < 2; it++) {
+        var ix = [], iy = [], used = [];
+        for (var q = 0; q < disks.length; q++) {
+          var kk = Math.round((disks[q].cx - X0) / dxF);
+          var rr = Math.round((disks[q].cy - Y0) / dyF);
+          if (kk < 0 || kk > 8 || rr < 0 || rr > 9) continue;
+          if (Math.abs(disks[q].cx - (X0 + kk * dxF)) > 0.36 * dxF ||
+              Math.abs(disks[q].cy - (Y0 + rr * dyF)) > 0.36 * dyF) continue;
+          ix.push(disks[q].cx); iy.push(disks[q].cy); used.push([kk, rr]);
+        }
+        if (ix.length < 6) break;
+        var fx2 = fitIndexed(ix, used.map(function (u) { return u[0]; }));
+        var fy2 = fitIndexed(iy, used.map(function (u) { return u[1]; }));
+        if (fx2) { X0 = fx2.o; dxF = fx2.dx; }
+        if (fy2) { Y0 = fy2.o; dyF = fy2.dx; }
+      }
+      if (!(dxF > W * 0.045 && dxF < W * 0.24 && dyF > H * 0.02 && dyF < H * 0.24)) continue;
+      var ratio = dxF / dyF;
+      if (ratio < 0.85 || ratio > 1.18) continue;
+      var score = Math.min(used.length, disks.length) - (fx.res + fy.res) / dxF * 14 - Math.abs(1 - ratio) * 18;
+      if (!best || score > best.score) {
+        best = { X0: X0, DX: dxF, Y0: Y0, DY: dyF, score: score, res: fx.res + fy.res, nDisk: disks.length };
+      }
+    }
+    return best;
+  }
+
+  // 已知整数下标的最小二乘：v[i] ≈ o + k[i]*d
+  function fitIndexed(v, k) {
+    var n = v.length, si = 0, sv = 0, skk = 0, skv = 0;
+    for (var i = 0; i < n; i++) {
+      si += k[i]; sv += v[i]; skk += k[i] * k[i]; skv += k[i] * v[i];
+    }
+    var den = n * skk - si * si;
+    if (Math.abs(den) < 1e-6) return null;
+    var d = (n * skv - si * sv) / den;
+    if (!(d > 0) || !isFinite(d)) return null;
+    return { o: (sv - d * si) / n, dx: d };
   }
 
   /* ---------------- 3. 定位总入口 ---------------- */
   function locate(px) {
     var W = px.W, H = px.H;
-    var box = boardBox(px);
-    if (!box) return { err: '没找到棋盘区域。请截一张完整的对局画面（整个棋盘都在图里），别裁剪。' };
-    var span = box.D - box.U;
-    var guessDx = span / 10.13;             // 参考截图：上下各留 0.56 格，10.13 格高
-    if (guessDx < W * 0.05 || guessDx > W * 0.3) return { err: '棋盘比例不正常，可能截图被裁过。' };
-
-    var disks = findDisks(px, box, guessDx);
-    if (disks.length < 6) return { err: '棋子太少（只认出 ' + disks.length + ' 个），换张清楚点的截图试试。' };
-
-    var cs = cluster(disks.map(function (d) { return d.cx; }), Math.max(8, W * 0.019));
-    var diffs = [];
-    for (var i = 1; i < cs.length; i++) diffs.push(cs[i] - cs[i - 1]);
-    var cands = [guessDx];
-    for (var j = 0; j < diffs.length; j++) if (diffs[j] > W * 0.055) cands.push(diffs[j]);
-    var best = null;
-    for (var c = 0; c < cands.length; c++) {
-      if (!(cands[c] > W * 0.05 && cands[c] < W * 0.3)) continue;
-      var f = fitColumns(cs, W, cands[c]);
-      if (!(f.dx > W * 0.05 && f.dx < W * 0.3)) continue;
-      if (!best || f.res < best.res) best = f;
+    var boxes = boardCandidates(px);
+    if (!boxes.length) {
+      return { err: '没找到棋盘区域。请截一张完整的对局画面（整个棋盘都在图里），别裁剪。' };
     }
-    if (!best || best.res > 0.20 * best.dx) return { err: '棋盘格子没对齐（残差 ' + (best ? best.res.toFixed(1) : '?') + 'px），可能需要裁剪成只含棋盘的正视图。' };
-
-    var DX = best.dx;
-    var edge = (span - 9 * DX) / 2;         // 上下留白
-    var Y0;
-    if (edge > 0.15 * DX && edge < 1.4 * DX) Y0 = box.U + edge;
-    else Y0 = box.U + 0.56 * DX;            // 边界检测不可靠时退回经验值
-    return { X0: best.ox, DX: DX, Y0: Y0, DY: DX, box: box, nDisk: disks.length };
+    var cands = [], seen = {};
+    for (var b = 0; b < boxes.length; b++) {
+      var box = boxes[b];
+      var span = box.D - box.U;
+      var guessDx = span / 10.13;
+      if (guessDx < W * 0.035 || guessDx > W * 0.30) continue;
+      var disks = findDisks(px, box, guessDx);
+      if (disks.length < 6) continue;
+      var g = fitGrid(disks, W, H, guessDx);
+      if (!g || g.res > 0.24 * g.DX) continue;
+      var key = Math.round(g.X0 / (g.DX * 0.12)) + ':' + Math.round(g.Y0 / (g.DY * 0.12)) + ':' + Math.round(g.DX / 4);
+      if (seen[key]) continue;
+      seen[key] = 1;
+      cands.push({
+        X0: g.X0, DX: g.DX, Y0: g.Y0, DY: g.DY,
+        box: box, nDisk: disks.length, Lref: px.Lref, score: g.score
+      });
+    }
+    if (!cands.length) {
+      return { err: '棋子太少或格子没对齐，换张清楚点的完整对局截图试试。' };
+    }
+    cands.sort(function (a, b) { return b.score - a.score; });
+    var best = cands[0];
+    best.cands = cands.slice(0, 4);
+    return best;
   }
 
   /* ---------------- 4. 单点特征 ---------------- */
-  // 字形特征：只取亮度通道。红/黑由 inkRg() 单独判，不能混在形状特征里 ——
-  // 归一化后的通道对「整体偏红」这种常量偏移完全不敏感，红黑会被抹平。
+  // 字形特征：只取亮度通道。基线用本图亮区 Lref，而不是写死 212.8 ——
+  // 调亮/调暗截图下背景与笔画同步缩放，归一化互相关才不会被截断失真。
   function featureRaw(px, cx, cy, DX) {
     var W = px.W, d = px.d, H = px.H;
     var half = R_HALF * DX;
+    // 按参考图标定（Lref≈214 → 背景 212.8、尺度 200），随本图亮度等比缩放
+    var bg = px.Lref * 0.9944, denom = Math.max(40, px.Lref * 0.9346);
     var a = new Float32Array(NT);
     for (var v = 0; v < NS; v++) {
       for (var u = 0; u < NS; u++) {
@@ -3963,7 +4212,7 @@ var XQ_REC_TPL = {
         if (x < 0 || y < 0 || x >= W || y >= H) continue;
         var k = (y * W + x) * 4;
         var lum = 0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2];
-        var f = (212.8 - lum) / 200;
+        var f = (bg - lum) / denom;
         a[v * NS + u] = f < 0 ? 0 : (f > 1 ? 1 : f);
       }
     }
@@ -3974,12 +4223,11 @@ var XQ_REC_TPL = {
     return unitize(featureRaw(px, cx, cy, DX));
   }
 
-  // 红 / 黑判定：只看字笔画的绝对偏红度（R-G）。
-  // 实测红字 76~84、黑字 4~8；木色底 54、格线接近 0，所以必须只取「很暗」的笔画像素 ——
-  // 圆盘边缘的阴影偏红（约 50），混进来会把黑字拉成红的。
+  // 笔画偏红度：只看相对本图暗阈值的「笔画」像素（排除圆盘边缘阴影）
   function inkRg(px, cx, cy, DX) {
     var W = px.W, d = px.d, H = px.H;
     var R2 = 0.34 * DX, step = Math.max(1, Math.round(DX / 56));
+    var lumThr = 0.72 * px.Lref;
     var sum = 0, n = 0;
     for (var y = Math.round(cy - R2); y <= cy + R2; y += step) {
       if (y < 0 || y >= H) continue;
@@ -3989,11 +4237,11 @@ var XQ_REC_TPL = {
         if (x < 0 || x >= W) continue;
         var k = (y * W + x) * 4;
         var R = d[k], G = d[k + 1];
-        if (0.299 * R + 0.587 * G + 0.114 * d[k + 2] >= 150) continue;
+        if (0.299 * R + 0.587 * G + 0.114 * d[k + 2] >= lumThr) continue;
         sum += R - G; n++;
       }
     }
-    return n >= 20 ? sum / n : -1;
+    return n >= 20 ? sum / n : null;   // null = 笔画像素不足（空点）
   }
 
   // 木色圆盘占比：判断这个交叉点上有没有子
@@ -4008,7 +4256,7 @@ var XQ_REC_TPL = {
         if (ddx * ddx + ddy * ddy > R2 * R2) continue;
         if (x < 0 || x >= W) continue;
         var k = (y * W + x) * 4;
-        if (d[k] > 185 && d[k] - d[k + 2] > 55) hit++;
+        if (isWood(d[k], d[k + 1], d[k + 2], px)) hit++;
         tot++;
       }
     }
@@ -4029,28 +4277,52 @@ var XQ_REC_TPL = {
   // 只对红方或只对黑方成立的写法
   var RED_ONLY = { '帥': 1, '仕': 1, '相': 1, '兵': 1 };
   var BLACK_ONLY = { '將': 1, '士': 1, '象': 1, '卒': 1 };
-  var RG_RED = 40;      // R-G 高于此值判红
+
+  // 红黑判色阈值：整盘笔画偏红度天然分成黑字 / 红字两簇，
+  // 取最大间隙中点作自适应阈值。色偏、护眼、亮度变化下两簇会整体平移，
+  // 固定阈值会整盘判反，自适应阈值不会。
+  function redCut(rgs) {
+    if (rgs.length < 4) return 40;
+    var a = rgs.slice().sort(function (p, q) { return p - q; });
+    var gap = 0, cut = 40;
+    for (var i = 1; i < a.length; i++) {
+      var g = a[i] - a[i - 1];
+      if (g > gap) { gap = g; cut = (a[i] + a[i - 1]) / 2; }
+    }
+    return gap >= 18 ? cut : 40;
+  }
 
   /* ---------------- 5. 整盘识别 ---------------- */
   function scanGrid(px, geo, tpl) {
-    var cells = [], confs = [];
-    for (var j = 0; j <= 9; j++) {
+    var cells = [], confs = [], active = [], j, i;
+    for (j = 0; j <= 9; j++) {
       var row = [], crow = [];
-      for (var i = 0; i <= 8; i++) {
+      for (i = 0; i <= 8; i++) {
         var cx = geo.X0 + i * geo.DX, cy = geo.Y0 + j * geo.DY;
-        if (hasPiece(px, cx, cy, geo.DX) <= 0.30) { row.push(null); crow.push(0); continue; }
-        var r = classify(feature(px, cx, cy, geo.DX), tpl);
+        if (hasPiece(px, cx, cy, geo.DX) <= 0.28) continue;
         var rg = inkRg(px, cx, cy, geo.DX);
-        // 帥/將、仕/士、相/象、兵/卒 这四个字红黑写法完全不同，字形比颜色更可靠；
-        // 車/馬/炮 两边同字，只能靠颜色（实测红字 R-G≈80、黑字≈9，分得很开）
-        var side;
-        if (RED_ONLY[r.key]) side = 'R';
-        else if (BLACK_ONLY[r.key]) side = 'B';
-        else side = rg >= RG_RED ? 'R' : 'B';
-        row.push(side + r.key);
-        crow.push(+r.conf.toFixed(3));
+        if (rg == null) continue;
+        active.push({ j: j, i: i, rg: rg });
       }
       cells.push(row); confs.push(crow);
+    }
+    var cut = redCut(active.map(function (a) { return a.rg; }));
+    for (var k = 0; k < active.length; k++) {
+      var a2 = active[k];
+      var cx2 = geo.X0 + a2.i * geo.DX, cy2 = geo.Y0 + a2.j * geo.DY;
+      var r = classify(feature(px, cx2, cy2, geo.DX), tpl);
+      // 帥/將、仕/士、相/象/卒 红黑字形不同，以字形为准；
+      // 車/馬/炮 两边同字，用自适应阈值分红黑
+      var side;
+      if (RED_ONLY[r.key]) side = 'R';
+      else if (BLACK_ONLY[r.key]) side = 'B';
+      else side = a2.rg >= cut ? 'R' : 'B';
+      cells[a2.j][a2.i] = side + r.key;
+      confs[a2.j][a2.i] = +r.conf.toFixed(3);
+    }
+    // 补齐空行/空格
+    for (j = 0; j <= 9; j++) {
+      while (cells[j].length <= 8) { cells[j].push(null); confs[j].push(0); }
     }
     return { cells: cells, confs: confs };
   }
@@ -4127,6 +4399,52 @@ var XQ_REC_TPL = {
     return rows.join('/') + ' ' + (side === 'b' ? 'b' : 'w');
   }
 
+  // 圆盘重心会因阴影/高光相对交叉点有固定小偏移；用字模匹配度做局部精修，
+  // 让网格自己落到真实交叉点上（同时兼容不同皮肤的圆盘渲染差异）。
+  function gridConf(px, X0, Y0, DX, DY, tpl) {
+    var sum = 0, n = 0;
+    for (var j = 0; j <= 9; j++) for (var i = 0; i <= 8; i++) {
+      var cx = X0 + i * DX, cy = Y0 + j * DY;
+      if (hasPiece(px, cx, cy, DX) <= 0.28) continue;
+      sum += classify(feature(px, cx, cy, DX), tpl).conf;
+      n++;
+    }
+    return n >= 6 ? sum / n : 0;
+  }
+
+  function refineGeo(px, geo, tpl) {
+    var X0 = geo.X0, Y0 = geo.Y0, DX = geo.DX, DY = geo.DY;
+    var best = gridConf(px, X0, Y0, DX, DY, tpl);
+    // 仅当边缘被切掉、拟合把第 1 列/行误当第 0 列（留白明显异常）时，
+    // 才试一整格回移；正常截图不动，避免轻微匹配波动把整盘挪歪一格
+    if (X0 > DX * 1.15) {
+      var sx = gridConf(px, X0 - DX, Y0, DX, DY, tpl);
+      if (sx > best + 0.05) { best = sx; X0 -= DX; }
+    }
+    if (geo.box && Y0 - geo.box.U > DY * 1.15) {
+      var sy = gridConf(px, X0, Y0 - DY, DX, DY, tpl);
+      if (sy > best + 0.05) { best = sy; Y0 -= DY; }
+    }
+    var step = DX * 0.015;
+    for (var round = 0; round < 2; round++) {
+      for (var axis = 0; axis < 2; axis++) {
+        var base = axis === 0 ? X0 : Y0, bv = base, bs = best;
+        for (var k = -5; k <= 5; k++) {
+          if (!k) continue;
+          var v = base + k * step;
+          var s = axis === 0
+            ? gridConf(px, v, Y0, DX, DY, tpl)
+            : gridConf(px, X0, v, DX, DY, tpl);
+          if (s > bs + 1e-4) { bs = s; bv = v; }
+        }
+        if (axis === 0) X0 = bv; else Y0 = bv;
+        best = bs;
+      }
+      step *= 0.45;
+    }
+    return { X0: X0, DX: DX, Y0: Y0, DY: DY, box: geo.box, nDisk: geo.nDisk, Lref: geo.Lref, score: geo.score };
+  }
+
   /* ---------------- 8. 对外：识别 ---------------- */
   /**
    * @param {HTMLImageElement|HTMLCanvasElement} img 已解码的图片
@@ -4144,33 +4462,46 @@ var XQ_REC_TPL = {
     } catch (e) {
       return { ok: false, err: '识别失败：' + (e && e.message ? e.message : e) };
     }
-    var r = scanGrid(px, geo, tpl);
 
-    // 视角翻转：标准方向是红在下、黑在上；若红帅跑到上半场，整盘转 180°
-    // rawCells 保留与截图像素对齐的方向，界面上画圈标注要用它
-    var rawCells = r.cells, rawConfs = r.confs;
-    var flipped = false;
-    var rk = findKey(r.cells, 'R帥'), bk = findKey(r.cells, 'B將');
-    if (opt.autoFlip !== false && rk && bk && rk.r < bk.r) {
-      r.cells = rotate180(r.cells);
-      r.confs = rotate180(r.confs);
-      flipped = true;
+    var cands = geo.cands || [geo], best = null;
+    for (var c = 0; c < cands.length; c++) {
+      var g = refineGeo(px, cands[c], tpl);
+      var r = scanGrid(px, g, tpl);
+      var rawCells = r.cells, rawConfs = r.confs;
+      var flipped = false;
+      if (opt.autoFlip !== false) {
+        var rk = findKey(r.cells, 'R帥'), bk = findKey(r.cells, 'B將');
+        if (rk && bk && rk.r < bk.r) {
+          r.cells = rotate180(r.cells);
+          r.confs = rotate180(r.confs);
+          flipped = true;
+        }
+      }
+      var n = 0, low = 0, confSum = 0;
+      for (var j = 0; j <= 9; j++) for (var i = 0; i <= 8; i++) {
+        if (!r.cells[j][i]) continue;
+        n++;
+        confSum += r.confs[j][i];
+        if (r.confs[j][i] < LOW_CONF) low++;
+      }
+      var warn = validate(r.cells);
+      // 棋理优先、低置信与平均置信次之，最后才看几何残差
+      var score = -warn.length * 60 - low * 4 + confSum / Math.max(1, n) * 8 + Math.min(n, 32) * 0.5 + g.score * 0.25;
+      if (!best || score > best.score) {
+        best = {
+          score: score, geo: g, cells: r.cells, confs: r.confs,
+          rawCells: rawCells, rawConfs: rawConfs, flipped: flipped,
+          n: n, low: low, warn: warn
+        };
+      }
     }
-
-    var n = 0, low = 0;
-    for (var j = 0; j <= 9; j++) for (var i = 0; i <= 8; i++) {
-      if (!r.cells[j][i]) continue;
-      n++;
-      if (r.confs[j][i] < LOW_CONF) low++;
-    }
-    var warn = validate(r.cells);
-    var fen = cellsToFen(r.cells, 'w');
+    var fen = cellsToFen(best.cells, 'w');
     return {
-      ok: true, cells: r.cells, confs: r.confs,
-      rawCells: rawCells, rawConfs: rawConfs,
-      flipped: flipped,
-      geo: geo, px: px, fen: fen, side: 'w',
-      stats: { n: n, low: low, disks: geo.nDisk, warn: warn }
+      ok: true, cells: best.cells, confs: best.confs,
+      rawCells: best.rawCells, rawConfs: best.rawConfs,
+      flipped: best.flipped,
+      geo: best.geo, px: px, fen: fen, side: 'w',
+      stats: { n: best.n, low: best.low, disks: best.geo.nDisk, warn: best.warn }
     };
   }
 
@@ -4214,7 +4545,7 @@ var XQ_REC_TPL = {
       // 调试用
       _pixels: pixels,
       _inkRg: inkRg,
-      _locate: locate
+      _locate: locate,
     };
   };
 })(typeof window !== 'undefined' ? window : this);
@@ -4262,6 +4593,7 @@ var XQ_REC_TPL = {
     auto: true,
     heat: true,
     arrow: true,
+    sac: true,             // 弃子攻杀偏好：有明确攻势且引擎已看到补偿时优先推荐弃子
     analysis: null,        // {side, results, nodes, ms, depth, stopped}
     analyzing: false,
     thinking: false,
@@ -4763,6 +5095,24 @@ var XQ_REC_TPL = {
       : '<b>' + vd.t + '</b> · ' + vd.d;
   }
 
+  // 「弃子攻杀」偏好：若某个弃子着法既有明确攻势、引擎又已看到补偿，
+  // 就把它作为「下一步指示」，而不是一味挑纯子力分最高的着法。
+  // 只影响展示与（保守地）AI 落子，不改写 G.analysis 的原始评分排序。
+  function suggestPick() {
+    var a = G.analysis;
+    if (!a || !a.results.length) return null;
+    var res = a.results, top = res[0];
+    if (!G.sac || !a.fen) return { item: top, sac: null, top: top };
+    var tf = core.formatScore(top.score);
+    if (tf.mateScore && tf.win) return { item: top, sac: null, top: top };   // 已有绝杀，直接走
+    var pos = core.fromFen(a.fen), best = null;
+    for (var i = 0; i < res.length; i++) {
+      var info = core.sacAttack(pos, res[i], top.score, { deep: true });
+      if (info && (!best || info.flair > best.info.flair)) best = { item: res[i], info: info };
+    }
+    return best ? { item: best.item, sac: best.info, top: top } : { item: top, sac: null, top: top };
+  }
+
   function renderSuggest() {
     var box = el.suggest;
     if (G.result) { box.className = 'suggest empty'; el.suggestMove.textContent = '对局已结束'; el.suggestDesc.textContent = ''; el.suggestScore.textContent = ''; return; }
@@ -4774,17 +5124,27 @@ var XQ_REC_TPL = {
       return;
     }
     if (!G.analysis || !G.analysis.results.length) { box.className = 'suggest empty'; el.suggestMove.textContent = '点击「分析当前局面」开始'; el.suggestDesc.textContent = ''; el.suggestScore.textContent = ''; return; }
-    var top = G.analysis.results[0];
+    var pick = suggestPick();
+    var top = pick.item, sac = pick.sac, best = pick.top;
     var side = G.analysis.side;
     var topFmt = core.formatScore(top.score);
-    box.className = 'suggest';
+    box.className = 'suggest' + (sac ? ' sac' : '');
     el.suggestMove.textContent = top.san;
-    var desc = (side === RED ? '红方' : '黑方') + '行棋 · 第 ' + top.rank + ' 名共 ' + G.analysis.results.length + ' 着可选';
-    if (top.cap) desc += ' · 吃子';
-    var near = 0;
-    while (near < G.analysis.results.length && top.score - G.analysis.results[near].score <= 20) near++;
-    if (!topFmt.mateScore && near >= 3) desc += ' · 前 ' + near + ' 个着法分值接近';
-    if (topFmt.mateScore) desc = (side === RED ? '红方' : '黑方') + (topFmt.win ? ' 一步将杀' : ' 已被将杀');
+    var desc;
+    if (sac) {
+      desc = '弃子攻杀 · ' + sac.reason +
+        '（送出 ' + (sac.give / 100).toFixed(1) + ' 分，' +
+        (sac.verified ? '对方每种应手均有连将/夺回验证' : '引擎已算到补偿') +
+        (sac.loss > 0 ? '，较最优 −' + (sac.loss / 100).toFixed(2) : '') + '）' +
+        ' · 引擎最优：' + best.san;
+    } else {
+      desc = (side === RED ? '红方' : '黑方') + '行棋 · 第 ' + top.rank + ' 名共 ' + G.analysis.results.length + ' 着可选';
+      if (top.cap) desc += ' · 吃子';
+      var near = 0;
+      while (near < G.analysis.results.length && top.score - G.analysis.results[near].score <= 20) near++;
+      if (!topFmt.mateScore && near >= 3) desc += ' · 前 ' + near + ' 个着法分值接近';
+      if (topFmt.mateScore) desc = (side === RED ? '红方' : '黑方') + (topFmt.win ? ' 一步将杀' : ' 已被将杀');
+    }
     el.suggestDesc.textContent = desc;
     el.suggestScore.className = 'score ' + scoreCls(top.score);
     el.suggestScore.textContent = fmt(top.score);
@@ -4803,6 +5163,15 @@ var XQ_REC_TPL = {
     var res = G.analysis.results, best = res[0].score;
     var side = G.analysis.side;
     head.textContent = (side === RED ? '红方' : '黑方') + '行棋 · 深度 ' + G.analysis.depth + ' 层 · ' + res.length + ' 个着法 · ' + (G.analysis.ms / 1000).toFixed(2) + 's';
+    // 标出「有攻势且不吃亏」的弃子攻杀着法（不影响引擎原始排序）
+    var sacs = {};
+    if (G.sac && G.analysis.fen) {
+      var p0 = core.fromFen(G.analysis.fen);
+      for (var k = 0; k < res.length; k++) {
+        var si = core.sacAttack(p0, res[k], best);
+        if (si) sacs[res[k].move] = si;
+      }
+    }
     var rows = res.map(function (r) {
       var loss = best - r.score;
       var q = qualityOf(loss);
@@ -4810,7 +5179,9 @@ var XQ_REC_TPL = {
       var cls = 'sc ' + scoreCls(r.score);
       var delta = loss <= 0 ? '—' : '−' + (loss / 100).toFixed(2);
       var tag = isTop ? '<span class="tag best">最佳</span>' : (loss <= 60 ? '<span class="tag good">好棋</span>' : (loss <= 150 ? '<span class="tag inacc">略亏</span>' : '<span class="tag bad">不佳</span>'));
-      return '<tr data-move="' + r.move + '"' + (isTop ? ' class="top1"' : '') + '>' +
+      var sac = sacs[r.move];
+      if (sac) tag += '<span class="tag sac" title="' + sac.reason + '，送出 ' + (sac.give / 100).toFixed(1) + ' 分，引擎已算到补偿">弃攻</span>';
+      return '<tr data-move="' + r.move + '"' + (isTop ? ' class="top1"' : (sac ? ' class="sac-row"' : '')) + '>' +
         '<td class="rank">' + r.rank + '</td>' +
         '<td class="san">' + r.san + (r.cap ? '<span class="cap-mark">吃</span>' : '') + '</td>' +
         '<td class="' + cls + '">' + fmt(r.score) + '</td>' +
@@ -5146,6 +5517,11 @@ var XQ_REC_TPL = {
     if (G.result || !G.analysis || !G.analysis.results.length || G.analysis.side !== G.pos.side) { renderAll(); return; }
     var res = G.analysis.results;
     var pick = res[0];
+    // 人机对弈同样偏好「有攻势才弃」，但门槛更严：只走引擎几乎不吃亏的弃子
+    if (G.sac && G.analysis.fen) {
+      var sp = suggestPick();
+      if (sp && sp.sac && sp.sac.loss <= 60) pick = sp.item;
+    }
     // 低难度引入少量随机（在分值接近的着法中挑选）
     if (G.depth <= 2 && res.length > 1) {
       var pool = res.filter(function (r, i) { return i < 3 && res[0].score - r.score <= 80; });
@@ -5173,7 +5549,7 @@ var XQ_REC_TPL = {
     try {
       r = await analyzeAsync(pos, G.depth, limit, function (partial, nodes, depthNow) {
         if (myJob !== analysisSeq) return;
-        G.analysis = { side: side, results: partial, nodes: nodes, ms: 0, depth: depthNow || G.depth, stopped: false };
+        G.analysis = { side: side, results: partial, nodes: nodes, ms: 0, depth: depthNow || G.depth, stopped: false, fen: core.toFen(pos) };
         renderEval(); renderCandidates(); renderSuggest(); draw();
       });
     } catch (e) { r = { results: [], nodes: 0, ms: 0 }; }
@@ -5181,7 +5557,7 @@ var XQ_REC_TPL = {
     G.analyzing = false;
     // 时间用尽但已搜完若干层：仍用这些完整结果（深度按实际到达的层数显示）
     if (r.stopped && !(r.results && r.results.length)) { renderAll(); return; }
-    G.analysis = { side: side, results: r.results || [], nodes: r.nodes || 0, ms: r.ms || 0, depth: r.depth || G.depth, stopped: !!r.stopped };
+    G.analysis = { side: side, results: r.results || [], nodes: r.nodes || 0, ms: r.ms || 0, depth: r.depth || G.depth, stopped: !!r.stopped, fen: core.toFen(pos) };
     // 用深层评估回填最近一手的分值
     if (G.analysis.results.length && G.log.length) {
       var last = G.log[G.log.length - 1];
@@ -6525,6 +6901,7 @@ var XQ_REC_TPL = {
     sw('swAuto', 'auto', function () { if (G.auto && G.pos && !G.analysis) runAnalysis(); });
     sw('swHeat', 'heat');
     sw('swArrow', 'arrow');
+    sw('swSac', 'sac');
     /* ---------- 棋谱页事件 ---------- */
     el.tabGame.addEventListener('click', function () { setTab('game'); });
     // 手机：棋盘 / 面板 一键跳转
